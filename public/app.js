@@ -13,6 +13,7 @@ addEventListener('pagehide',flushStorage);
 let data, cart=read('sora-cart',{}), favorites=read('sora-fav',[]), view=({home:'runway',catalog:'catalog',about:'about',product:'product'})[document.body.dataset.page]||'runway', current=-1, p=0, target=0, dragging=false,startX=0,startTarget=0,moved=0,raf=0,last=0,toastTimer,drawerMode='cart';
 const isPreview=new URLSearchParams(location.search).has('preview');
 const slugify=value=>String(value??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,80).replace(/-+$/,'')||'produk';
+const updateText=(el,value)=>{const text=String(value);if(el.textContent!==text)el.textContent=text};
 const productPath=p=>'/produk/'+p.id+'/'+(p.seoSlug||slugify(p.name));
 const altFor=p=>p.imageAlt?.trim()||p.name;
 const modulo=(x,n)=>((x%n)+n)%n;
@@ -24,7 +25,7 @@ const lookName=$('#lookName'),lookDesc=$('#lookDesc'),lookNumber=$('#lookNumber'
 const productsEl=$('#products'),categoryEl=$('#category'),searchEl=$('#search');
 function product(id){return productById.get(id)}
 function syncFavorites(){for(const b of productsEl.querySelectorAll('[data-fav]')){const on=favorites.includes(b.dataset.fav),value=String(on);if(b.getAttribute('aria-pressed')===value)continue;b.textContent=on?'♥':'♡';b.setAttribute('aria-pressed',value)}}
-function refreshCounts(){let sum=0;for(const [k,v] of Object.entries(cart)){const [id,size]=k.split('|');const a=product(id);if(!a||!a.sizes.includes(size)||!Number.isInteger(v)||v<1){delete cart[k];continue}cart[k]=Math.min(v,a.stock);sum+=cart[k]}$('#bagCount').textContent=sum;favorites=favorites.filter(id=>product(id));$('#favCount').textContent=favorites.length;persistCounts();syncFavorites()}
+function refreshCounts(syncFav=true){let sum=0;for(const [k,v] of Object.entries(cart)){const [id,size]=k.split('|');const a=product(id);if(!a||!a.sizes.includes(size)||!Number.isInteger(v)||v<1){delete cart[k];continue}cart[k]=Math.min(v,a.stock);sum+=cart[k]}updateText($('#bagCount'),sum);if(syncFav){favorites=favorites.filter(id=>product(id));updateText($('#favCount'),favorites.length);syncFavorites()}persistCounts()}
 function viewPage(name){if(!data)return;view=name;for(const v of ['runway','catalog','about','product'])$('#'+v).hidden=v!==name;$$('.nav').forEach(e=>e.classList.toggle('active',e.dataset.view===name));if(name==='catalog')renderCatalog();if(name==='runway'){if(!runwayReady)prepareRunway(false);measureStage();paint();if(current!==renderedLook)renderLookProducts(current);scheduleIdleWarm()}else stopAnimation();window.scrollTo({top:0,behavior:'instant'})}
 function productCard(x,mini=false,index=0){
   return '<article class="'+(mini?'mini':'product-card')+'" '+(mini?'data-look-product':'data-card')+'="'+esc(x.id)+'"><a class="mini-image" href="'+esc(productPath(x))+'" data-product-link="'+esc(x.id)+'" aria-label="Detail '+esc(x.name)+'"><img '+(mini?'width="180" height="180" decoding="async" fetchpriority="low"':(index<2?'loading="eager"':'loading="lazy"')+' decoding="async"')+' src="'+esc(x.image)+'" alt="'+esc(altFor(x))+'"></a>'+
@@ -35,10 +36,10 @@ function stopAnimation(){if(raf)cancelAnimationFrame(raf);raf=0;last=0;dragging=
 function build(hydrate=false){
   const s=data.settings;productById=new Map(data.products.map(x=>[x.id,x]));
   filterIndex=new Map(data.products.map(x=>[x.id,[x.name,x.category,x.description].join(' ').toLowerCase()]));
-  lookTemplates=[];catalogCards=[];renderedLook=-1;
+  lookTemplates=[];catalogCards=[];renderedLook=-1;if(!hydrate&&$('#detail').open)$('#detail').close();detailTemplates.clear();activeDetailId=null;detailRefs=null;
   if(isPreview)document.title=s.seoTitle?.trim()||[s.brand,s.brandTagline].filter(Boolean).join(' ')+' — Butik Fashion & Runway Interaktif';
   if(!hydrate){const brand=$('#brand');brand.textContent=s.brand;if(s.brandTagline){const small=document.createElement('small');small.className='brand-subline';small.textContent=s.brandTagline;brand.append(small)}$('#footerBrand').textContent=s.brand;$('#footerTagline').textContent=s.brandTagline||'';$('#footerTagline').hidden=!s.brandTagline;$('#contactAddress').textContent=s.contactAddress||'';$('#contactAddress').hidden=!s.contactAddress;const contact=$('#contactWhatsApp');contact.hidden=!s.whatsapp;if(s.whatsapp){contact.href='https://wa.me/'+s.whatsapp;contact.textContent='WhatsApp: +'+s.whatsapp}else contact.removeAttribute('href');$('#season').textContent=s.season;$('#headline').textContent=s.headline;$('#intro').textContent=s.intro;$('#aboutTitle').textContent=s.brand;$('#aboutText').textContent=s.about;categoryEl.innerHTML='<option>Semua</option>'+[...new Set(data.products.map(x=>x.category))].map(c=>'<option>'+esc(c)+'</option>').join('');stopAnimation();models.replaceChildren();runwayReady=false;catalogReady=false;modelEls=[];modelStates=[];dotEls=[];stageW=stageH=0}
-  document.documentElement.style.setProperty('--accent',s.accent);
+  if(document.documentElement.style.getPropertyValue('--accent')!==s.accent)document.documentElement.style.setProperty('--accent',s.accent);
   if(view==='runway')prepareRunway(hydrate);
   if(view==='catalog'){catalogReady=hydrate&&productsEl.querySelectorAll('[data-card]').length===data.products.length;renderCatalog()}
   refreshCounts();
@@ -118,7 +119,12 @@ function prepareRunway(hydrate){
   models.append(fragment);
   if(!hydrate||dots.children.length!==data.looks.length)dots.innerHTML=data.looks.map((l,i)=>'<button class="dot" data-look="'+i+'" aria-label="Lihat '+esc(l.name)+'">'+String(i+1).padStart(2,'0')+'</button>').join('');
   dotEls=[...dots.children];current=hydrate&&lookProducts.querySelector('[data-look-product]')?0:-1;renderedLook=current;
-  runwayReady=true;measureStage();warmNear(p);paint();scheduleIdleWarm();
+  runwayReady=true;
+  // The server-rendered pose is already available. ResizeObserver delivers the
+  // actual content box before paint; avoid a forced synchronous layout while
+  // hydrating it. Preview rebuilds may reuse an unchanged observed box.
+  if(!hydrate)measureStage();
+  warmNear(p);paint();scheduleIdleWarm();
 }
 function measureStage(width=stage.clientWidth,height=stage.clientHeight){
   if(!width||!height||!runwayReady||width===stageW&&height===stageH)return;
@@ -221,6 +227,7 @@ function tick(t){
 }
 function animate(){
   if(!data||view!=='runway'||!runwayReady)return;
+  if(!stageW||!stageH)measureStage();
   cancelIdleWarm();
   if(snap&&(dragging||target!==snap.motion.to))cancelSnap(true);
   if(!raf){last=0;stage.classList.add('is-animating');raf=requestAnimationFrame(tick)}
@@ -229,8 +236,10 @@ function step(dir){if(!data||!runwayReady)return;target=Math.round(target)+dir;a
 function goto(i){if(!data||!runwayReady)return;const n=data.looks.length;target=Math.round(target)+modulo(i-Math.round(target)+n/2,n)-n/2;animate()}
 stage.addEventListener('pointerdown',e=>{
   if(!data||!runwayReady||e.button!==0||activePointer!==null)return;
+  if(!stageW||!stageH)measureStage();
+  stageLeft=stage.getBoundingClientRect().left;
   if(mobile.matches){cancelSnap(true);target=p}
-  activePointer=e.pointerId;dragging=true;startX=e.clientX;startTarget=target;stageLeft=stage.getBoundingClientRect().left;moved=0;cancelIdleWarm();stage.setPointerCapture(e.pointerId);stage.classList.add('dragging');
+  activePointer=e.pointerId;dragging=true;startX=e.clientX;startTarget=target;moved=0;cancelIdleWarm();stage.setPointerCapture(e.pointerId);stage.classList.add('dragging');
 });
 stage.addEventListener('pointermove',e=>{if(!dragging||e.pointerId!==activePointer)return;let dx=e.clientX-startX;moved=Math.max(moved,Math.abs(dx));target=startTarget-dx/Math.max(100,stageW*.29);animate()},{passive:true});
 function end(e){
@@ -254,22 +263,66 @@ function renderCatalog(){
   for(const card of catalogCards){const x=product(card.dataset.card),show=!!(x&&(cat==='Semua'||x.category===cat)&&filterIndex.get(x.id).includes(q));if(card.hidden===show)card.hidden=!show;if(show)count++}
   empty.hidden=count>0;syncFavorites();
 }
-function showProduct(id){
-  const x=product(id);if(!x)return;const d=$('#detail'),wa=!!data.settings.whatsapp;
-  $('#detailBody').innerHTML='<div class="detail-grid"><img decoding="async" src="'+esc(x.image)+'" alt="'+esc(altFor(x))+'"><div class="detail-info"><p class="eyebrow">'+esc(x.category)+'</p><h2>'+esc(x.name)+'</h2><strong>'+money(x.price)+'</strong><p>'+esc(x.description)+'</p><p>Stok: '+x.stock+(x.color?' · Warna: '+esc(x.color):'')+'</p><div class="order-options"><div><label for="size">Ukuran</label><select id="size">'+x.sizes.map(v=>'<option>'+esc(v)+'</option>').join('')+'</select></div><div><label for="detailQuantity">Jumlah</label><div class="order-qty"><button type="button" data-order-delta="-1" aria-label="Kurangi jumlah"'+(!x.stock?' disabled':'')+'>−</button><input id="detailQuantity" type="number" inputmode="numeric" value="1" min="1" max="'+Math.max(1,x.stock)+'"'+(!x.stock?' disabled':'')+'><button type="button" data-order-delta="1" aria-label="Tambah jumlah"'+(!x.stock?' disabled':'')+'>+</button></div></div></div><div class="order-subtotal"><span>Subtotal produk</span><strong id="detailSubtotal">'+money(x.price)+'</strong></div><div class="order-actions"><button class="primary" data-buy="'+esc(x.id)+'" '+(!x.stock?'disabled':'')+'>'+(!x.stock?'Stok habis':wa?'Pesan via WhatsApp':'Salin rincian pesanan')+' <span>↗</span></button><button class="secondary-order" data-add="'+esc(x.id)+'" '+(!x.stock?'disabled':'')+'>Tambahkan ke tas +</button></div><p class="order-note">'+(wa?'Pesan langsung ke butik. Stok dan ongkir dikonfirmasi melalui WhatsApp.':'WhatsApp butik belum tersedia. Anda dapat menyalin rincian produk atau menyimpannya di tas.')+'</p><button class="textlink" data-fav="'+esc(x.id)+'">'+(favorites.includes(id)?'Hapus dari favorit':'Simpan ke favorit')+'</button></div></div>';
-  const qty=$('#detailQuantity');qty.addEventListener('input',()=>updateOrderSubtotal(x));qty.addEventListener('change',()=>{qty.value=String(Math.min(Math.max(1,Math.trunc(Number(qty.value)||1)),Math.max(1,x.stock)));updateOrderSubtotal(x)});
-  updateOrderSubtotal(x);if(!d.open)d.showModal()
+const detailTemplates=new Map();let activeDetailId=null,detailRefs=null;
+function productDetailTemplate(x){
+  let template=detailTemplates.get(x.id);
+  if(template)return template;
+  const wa=!!data.settings.whatsapp;template=document.createElement('template');
+  template.innerHTML='<div class="detail-grid"><img decoding="async" src="'+esc(x.image)+'" alt="'+esc(altFor(x))+'"><div class="detail-info"><p class="eyebrow">'+esc(x.category)+'</p><h2>'+esc(x.name)+'</h2><strong>'+money(x.price)+'</strong><p>'+esc(x.description)+'</p><p>Stok: '+x.stock+(x.color?' · Warna: '+esc(x.color):'')+'</p><div class="order-options"><div><label for="size">Ukuran</label><select id="size">'+x.sizes.map(v=>'<option>'+esc(v)+'</option>').join('')+'</select></div><div><label for="detailQuantity">Jumlah</label><div class="order-qty"><button type="button" data-order-delta="-1" aria-label="Kurangi jumlah" disabled>−</button><input id="detailQuantity" type="number" inputmode="numeric" value="1" min="1" max="'+Math.max(1,x.stock)+'"'+(!x.stock?' disabled':'')+'><button type="button" data-order-delta="1" aria-label="Tambah jumlah"'+(x.stock<=1?' disabled':'')+'>+</button></div></div></div><div class="order-subtotal"><span>Subtotal produk</span><strong id="detailSubtotal">'+(x.stock?money(x.price):'—')+'</strong></div><div class="order-actions"><button class="primary" data-buy="'+esc(x.id)+'" '+(!x.stock?'disabled':'')+'>'+(!x.stock?'Stok habis':wa?'Pesan via WhatsApp':'Salin rincian pesanan')+' <span>↗</span></button><button class="secondary-order" data-add="'+esc(x.id)+'" '+(!x.stock?'disabled':'')+'>Tambahkan ke tas +</button></div><p class="order-note">'+(wa?'Pesan langsung ke butik. Stok dan ongkir dikonfirmasi melalui WhatsApp.':'WhatsApp butik belum tersedia. Anda dapat menyalin rincian produk atau menyimpannya di tas.')+'</p><button class="textlink" data-fav="'+esc(x.id)+'">'+(favorites.includes(x.id)?'Hapus dari favorit':'Simpan ke favorit')+'</button></div></div>';
+  if(detailTemplates.size>=8)detailTemplates.delete(detailTemplates.keys().next().value);
+  detailTemplates.set(x.id,template);return template;
 }
-function updateOrderSubtotal(x){const field=$('#detailQuantity'),qty=orderQuantity(field.value,x.stock);$('#detailSubtotal').textContent=qty?money(qty*x.price):'—';$('#detail [data-buy]').disabled=!qty;$('#detail [data-add]').disabled=!qty;$('#detail [data-order-delta="-1"]').disabled=!qty||qty<=1;$('#detail [data-order-delta="1"]').disabled=!qty||qty>=x.stock}
+function showProduct(id){
+  const x=product(id);if(!x)return;const d=$('#detail');
+  if(activeDetailId!==id||!detailRefs){
+    $('#detailBody').replaceChildren(productDetailTemplate(x).content.cloneNode(true));
+    detailRefs={size:$('#size'),quantity:$('#detailQuantity'),subtotal:$('#detailSubtotal'),buy:$('#detail [data-buy]'),add:$('#detail [data-add]'),minus:$('#detail [data-order-delta="-1"]'),plus:$('#detail [data-order-delta="1"]'),fav:$('#detail [data-fav]')};
+    const qty=detailRefs.quantity;
+    qty.addEventListener('input',()=>updateOrderSubtotal(x));
+    qty.addEventListener('change',()=>{qty.value=String(Math.min(Math.max(1,Math.trunc(Number(qty.value)||1)),Math.max(1,x.stock)));updateOrderSubtotal(x)});
+    activeDetailId=id;
+  }else{
+    // Keep the same image and form nodes for a repeat view, but preserve the
+    // original default size/quantity when the customer reopens the product.
+    detailRefs.size.selectedIndex=0;detailRefs.quantity.value='1';updateOrderSubtotal(x);
+  }
+  updateText(detailRefs.fav,favorites.includes(id)?'Hapus dari favorit':'Simpan ke favorit');
+  if(!d.open)d.showModal();
+}
+function setDisabled(el,disabled){if(el.disabled!==disabled)el.disabled=disabled}
+function updateOrderSubtotal(x){
+  const refs=detailRefs;if(!refs)return;
+  const qty=orderQuantity(refs.quantity.value,x.stock);
+  updateText(refs.subtotal,qty?money(qty*x.price):'—');
+  setDisabled(refs.buy,!qty);setDisabled(refs.add,!qty);setDisabled(refs.minus,!qty||qty<=1);setDisabled(refs.plus,!qty||qty>=x.stock);
+}
 function orderItem(id,size,quantity){const x=product(id);if(!x||!x.sizes.includes(size)||!orderQuantity(quantity,x.stock))return null;return {id,name:x.name,price:x.price,size,quantity}}
 async function sendOrder(items){if(!items.length)return;const msg=orderMessage([data.settings.brand,data.settings.brandTagline].filter(Boolean).join(' '),items,money),link=orderLink(data.settings.whatsapp,msg);if(link){if(testMode){notify('Preview pesanan WhatsApp siap');return}window.open(link,'_blank','noopener,noreferrer');return}try{await navigator.clipboard.writeText(msg);notify('Rincian pesanan disalin')}catch{notify('Tidak dapat menyalin pesanan. Coba lagi.')}}
 function buyNow(id){const item=orderItem(id,$('#size').value,Number($('#detailQuantity').value));if(!item){notify('Pilih ukuran dan jumlah yang tersedia');return}sendOrder([item])}
-function add(id,size,quantity=1){const item=orderItem(id,size,quantity);if(!item){notify('Pilih ukuran dan jumlah yang tersedia');return}const x=product(id),total=Object.entries(cart).filter(([k])=>k.startsWith(id+'|')).reduce((a,[,v])=>a+v,0);if(total+quantity>x.stock){notify('Jumlah melebihi stok tersedia');return}const key=id+'|'+size;cart[key]=(cart[key]||0)+quantity;refreshCounts();notify('Ditambahkan ke tas');$('#detail').close();openDrawer('cart')}
+function add(id,size,quantity=1){const item=orderItem(id,size,quantity);if(!item){notify('Pilih ukuran dan jumlah yang tersedia');return}const x=product(id),total=Object.entries(cart).filter(([k])=>k.startsWith(id+'|')).reduce((a,[,v])=>a+v,0);if(total+quantity>x.stock){notify('Jumlah melebihi stok tersedia');return}const key=id+'|'+size;cart[key]=(cart[key]||0)+quantity;refreshCounts(false);notify('Ditambahkan ke tas');$('#detail').close();openDrawer('cart')}
 function toggleFav(id){favorites=favorites.includes(id)?favorites.filter(v=>v!==id):[...favorites,id];refreshCounts();if($('#detail').open){const button=$('#detail [data-fav]');if(button?.dataset.fav===id)button.textContent=favorites.includes(id)?'Hapus dari favorit':'Simpan ke favorit'}if($('#drawer').open)renderDrawer();notify(favorites.includes(id)?'Disimpan ke favorit':'Dihapus dari favorit')}
-function renderDrawer(){let body=$('#drawerBody'),bottom=$('#drawerBottom');$('#drawerTitle').textContent=drawerMode==='fav'?'Favorit':'Tas belanja';if(drawerMode==='fav'){body.innerHTML=favorites.length?favorites.map(id=>{let x=product(id);return '<div class="cart-row"><img src="'+esc(x.image)+'" alt=""><div><h3><a href="'+esc(productPath(x))+'" data-product-link="'+esc(x.id)+'">'+esc(x.name)+'</a></h3><p>'+money(x.price)+'</p><button class="textlink" data-product="'+id+'">Detail</button></div><button data-fav="'+id+'" aria-label="Hapus favorit">×</button></div>'}).join(''):'<p>Belum ada favorit.</p>';bottom.innerHTML='';return}let total=0;body.innerHTML=Object.entries(cart).filter(([,q])=>q>0).map(([k,q])=>{const [id,size]=k.split('|'),x=product(id);total+=q*x.price;return '<div class="cart-row"><img src="'+esc(x.image)+'" alt=""><div><h3><a href="'+esc(productPath(x))+'" data-product-link="'+esc(x.id)+'">'+esc(x.name)+'</a></h3><p>'+esc(size)+' · '+money(x.price)+'</p><div class="qty"><button data-qty="'+esc(k)+'" data-delta="-1" aria-label="Kurangi">−</button>'+q+'<button data-qty="'+esc(k)+'" data-delta="1" aria-label="Tambah">+</button></div></div><button data-remove="'+esc(k)+'" aria-label="Hapus">×</button></div>'}).join('')||'<p>Tas Anda masih kosong.</p>';bottom.innerHTML=total?'<div class="cart-total"><span>Subtotal</span><strong>'+money(total)+'</strong></div><button class="primary" id="checkout">'+(data.settings.whatsapp?'Pesan semua via WhatsApp ↗':'Salin rincian pesanan')+'</button><p class="drawer-note">'+(data.settings.whatsapp?'Stok dan ongkir dikonfirmasi oleh butik melalui WhatsApp.':'WhatsApp butik belum tersedia. Salin rincian pesanan untuk menyimpannya.')+'</p>':''}
+let drawerRows=new Map();
+function renderDrawer(){drawerRows.clear();let body=$('#drawerBody'),bottom=$('#drawerBottom');updateText($('#drawerTitle'),drawerMode==='fav'?'Favorit':'Tas belanja');if(drawerMode==='fav'){body.innerHTML=favorites.length?favorites.map(id=>{let x=product(id);return '<div class="cart-row"><img decoding="async" src="'+esc(x.image)+'" alt=""><div><h3><a href="'+esc(productPath(x))+'" data-product-link="'+esc(x.id)+'">'+esc(x.name)+'</a></h3><p>'+money(x.price)+'</p><button class="textlink" data-product="'+id+'">Detail</button></div><button data-fav="'+id+'" aria-label="Hapus favorit">×</button></div>'}).join(''):'<p>Belum ada favorit.</p>';bottom.innerHTML='';return}let total=0;body.innerHTML=Object.entries(cart).filter(([,q])=>q>0).map(([k,q])=>{const [id,size]=k.split('|'),x=product(id);total+=q*x.price;return '<div class="cart-row" data-cart-key="'+esc(k)+'"><img decoding="async" src="'+esc(x.image)+'" alt=""><div><h3><a href="'+esc(productPath(x))+'" data-product-link="'+esc(x.id)+'">'+esc(x.name)+'</a></h3><p>'+esc(size)+' · '+money(x.price)+'</p><div class="qty"><button data-qty="'+esc(k)+'" data-delta="-1" aria-label="Kurangi">−</button><span data-cart-quantity>'+q+'</span><button data-qty="'+esc(k)+'" data-delta="1" aria-label="Tambah">+</button></div></div><button data-remove="'+esc(k)+'" aria-label="Hapus">×</button></div>'}).join('')||'<p>Tas Anda masih kosong.</p>';bottom.innerHTML=total?'<div class="cart-total"><span>Subtotal</span><strong>'+money(total)+'</strong></div><button class="primary" id="checkout">'+(data.settings.whatsapp?'Pesan semua via WhatsApp ↗':'Salin rincian pesanan')+'</button><p class="drawer-note">'+(data.settings.whatsapp?'Stok dan ongkir dikonfirmasi oleh butik melalui WhatsApp.':'WhatsApp butik belum tersedia. Salin rincian pesanan untuk menyimpannya.')+'</p>':'';for(const row of body.querySelectorAll('[data-cart-key]'))drawerRows.set(row.dataset.cartKey,row)}
+
+// Quantity changes need only a number and subtotal update. Keep focus,
+// cached images and all unchanged cart rows in place.
+function syncCartRow(key){
+  const row=drawerRows.get(key),qty=cart[key]||0;
+  const subtotal=$('#drawerBottom .cart-total strong');
+  if(drawerMode!=='cart'||!row||!subtotal){renderDrawer();return}
+  if(qty)updateText(row.querySelector('[data-cart-quantity]'),qty);
+  else{
+    const restore=row.contains(document.activeElement);
+    row.remove();drawerRows.delete(key);
+    if(!drawerRows.size){renderDrawer();if(restore)$('#closeDrawer').focus();return}
+    if(restore)$('#drawerBody button')?.focus();
+  }
+  const total=Object.entries(cart).reduce((sum,[k,q])=>sum+q*product(k.split('|')[0]).price,0);
+  if(total)updateText(subtotal,money(total));else renderDrawer();
+}
 function openDrawer(mode){drawerMode=mode;renderDrawer();if(!$('#drawer').open)$('#drawer').showModal()}
 function checkout(){const items=Object.entries(cart).filter(([,q])=>q>0).map(([k,q])=>{const [id,size]=k.split('|');return orderItem(id,size,q)}).filter(Boolean);if(items.length)sendOrder(items)}
-document.addEventListener('click',e=>{const a=e.target.closest('a');if(a&&data&&isPreview){if(a.dataset.view){e.preventDefault();viewPage(a.dataset.view);return}if(a.dataset.productLink){e.preventDefault();showProduct(a.dataset.productLink);return}if(a.id==='brand'){e.preventDefault();viewPage('runway');return}}let b=e.target.closest('button');if(!b||!data)return;const ds=b.dataset;if(ds.view)viewPage(ds.view);if(ds.look!==undefined)goto(+ds.look);if(ds.product){if($('#drawer').open)$('#drawer').close();showProduct(ds.product)}if(ds.fav)toggleFav(ds.fav);if(ds.buy)buyNow(ds.buy);if(ds.orderDelta!==undefined){const input=$('#detailQuantity'),x=product($('#detail [data-buy]').dataset.buy);input.value=String(Math.min(x.stock,Math.max(1,(Number(input.value)||1)+Number(ds.orderDelta))));updateOrderSubtotal(x)}if(ds.add)add(ds.add,$('#size').value,Number($('#detailQuantity').value));if(ds.qty){let [id,sz]=ds.qty.split('|');if(+ds.delta>0){let x=product(id),sum=Object.entries(cart).filter(([k])=>k.startsWith(id+'|')).reduce((a,[,v])=>a+v,0);if(sum>=x.stock){notify('Stok tersisa terbatas');return}}cart[ds.qty]=Math.max(0,(cart[ds.qty]||0)+Number(ds.delta));if(!cart[ds.qty])delete cart[ds.qty];refreshCounts();renderDrawer()}if(ds.remove){delete cart[ds.remove];refreshCounts();renderDrawer()}if(b.id==='checkout')checkout()});
+document.addEventListener('click',e=>{const a=e.target.closest('a');if(a&&data&&isPreview){if(a.dataset.view){e.preventDefault();viewPage(a.dataset.view);return}if(a.dataset.productLink){e.preventDefault();showProduct(a.dataset.productLink);return}if(a.id==='brand'){e.preventDefault();viewPage('runway');return}}let b=e.target.closest('button');if(!b||!data)return;const ds=b.dataset;if(ds.view)viewPage(ds.view);if(ds.look!==undefined)goto(+ds.look);if(ds.product){if($('#drawer').open)$('#drawer').close();showProduct(ds.product)}if(ds.fav)toggleFav(ds.fav);if(ds.buy)buyNow(ds.buy);if(ds.orderDelta!==undefined){const input=$('#detailQuantity'),x=product($('#detail [data-buy]').dataset.buy);input.value=String(Math.min(x.stock,Math.max(1,(Number(input.value)||1)+Number(ds.orderDelta))));updateOrderSubtotal(x)}if(ds.add)add(ds.add,$('#size').value,Number($('#detailQuantity').value));if(ds.qty){let [id,sz]=ds.qty.split('|');if(+ds.delta>0){let x=product(id),sum=Object.entries(cart).filter(([k])=>k.startsWith(id+'|')).reduce((a,[,v])=>a+v,0);if(sum>=x.stock){notify('Stok tersisa terbatas');return}}cart[ds.qty]=Math.max(0,(cart[ds.qty]||0)+Number(ds.delta));if(!cart[ds.qty])delete cart[ds.qty];refreshCounts(false);syncCartRow(ds.qty)}if(ds.remove){delete cart[ds.remove];refreshCounts(false);syncCartRow(ds.remove)}if(b.id==='checkout')checkout()});
 $('#prev').onclick=()=>step(-1);$('#next').onclick=()=>step(1);$('#shopLook').onclick=()=>{if(!data||current<0)return;let ids=data.looks[current].products;if(ids.length===1)showProduct(ids[0]);else{cancelLookProducts();renderLookProducts(current);$('#lookProducts').scrollIntoView({behavior:'smooth'})}};$('#bagOpen').onclick=()=>data&&openDrawer('cart');$('#favOpen').onclick=()=>data&&openDrawer('fav');$('#closeDrawer').onclick=()=>$('#drawer').close();$('.close-detail').onclick=()=>$('#detail').close();$('#search').oninput=renderCatalog;$('#category').onchange=renderCatalog;
 try{
   const embedded=$('#store-data');

@@ -60,3 +60,7 @@ Setelah domain dibeli: (1) hubungkan domain ke Worker yang ada lewat Cloudflare 
 - Pelanggan memilih ukuran dan jumlah, melihat subtotal, lalu **Pesan via WhatsApp** langsung tanpa wajib memakai tas. Isi nomor WhatsApp di CMS → Pengaturan dan terbitkan; selama nomor kosong, tersedia salin rincian (bukan checkout pembayaran). Tas multi-produk tetap tersedia. Pesan WhatsApp berupa draft untuk disetujui dan dikirim pelanggan; stok dan ongkir dikonfirmasi butik.
 
 Nama butik, tagline/nama grup, WhatsApp internasional, dan alamat lengkap dapat diubah di CMS → Pengaturan website. Alamat dan nomor kontak ditampilkan di footer dan metadata organisasi; transaksi WhatsApp menggunakan nomor yang dipublikasikan.
+
+### Uji INP browser (opsional)
+
+Jalankan `npm run dev` dan, dari terminal lain dengan Playwright/Chromium tersedia, `npm run test:inp`. Uji membuka tiga sesi baru per viewport (desktop 1366 × 900 dan HP 390 × 844, CPU HP 4×), melakukan navigasi runway, pembelian preview, perubahan jumlah dan pencarian. Uji berhenti jika INP lab >200 ms, CLS >0,1, browser mengalami cadence frame yang terlalu lambat, atau ada regresi UI. Untuk website produksi, gunakan `BASE_URL=https://butik-fashion.naufalhawari001.workers.dev npm run test:inp`. Opsi: `INP_TRIALS`, `MOBILE_CPU_THROTTLE`, `PLAYWRIGHT_PATH`, `CHROMIUM_EXECUTABLE`. Tidak memasang tracker, mengirim WhatsApp, atau menyimpan pesanan dari mode perf. Hasil lab bukan pengganti CrUX/p75 perangkat pengguna nyata.
