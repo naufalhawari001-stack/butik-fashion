@@ -1,1 +1,1 @@
-{"name":"butik-fashion","version":"1.0.0","private":true,"type":"module","scripts":{"build":"node build.mjs","test":"node build.mjs && node tests/api.mjs","dev":"node build.mjs && node tests/mock-server.mjs","deploy":"node scripts/deploy.mjs"},"engines":{"node":">=22"}}
+{"name":"butik-fashion","version":"1.0.0","private":true,"type":"module","scripts":{"build":"node build.mjs","test":"node build.mjs && node tests/api.mjs && node tests/admin.mjs","dev":"node build.mjs && node tests/mock-server.mjs","deploy":"node scripts/deploy.mjs"},"engines":{"node":">=22"}}
