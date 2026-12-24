@@ -71,7 +71,7 @@ state.data.looks.reverse();
 r=await call('/api/admin/store','PUT',state,cookie);assert.equal(r.status,200);assert.equal((await r.json()).revision,3);
 r=await call('/api/store');assert.deepEqual((await r.json()).data,state.data);
 state.revision=3;state.data.products[0].price=-5;assert.equal((await call('/api/admin/store','PUT',state,cookie)).status,422);
-r=await call('/api/admin/media','GET',undefined,cookie);assert.equal((await r.json()).media.length,8);
+r=await call('/api/admin/media','GET',undefined,cookie);assert.equal((await r.json()).media.length,media.size);
 let form=new FormData();form.append('file',new Blob([readFileSync('media/model-1.webp')],{type:'image/webp'}),'test.webp');let req=new Request(base+'/api/admin/media',{method:'POST',headers:{Cookie:cookie,Origin:base,'Content-Length':'53000'},body:form});r=await worker.fetch(req,env);assert.equal(r.status,201);let uploaded=await r.json();assert.equal((await call(uploaded.url)).status,200);
 // Upload a share image, save custom metadata and confirm crawler HTML is
 // updated directly by the Worker; no JavaScript or schema migration needed.
@@ -91,7 +91,7 @@ r=await call(custom.url);assert.equal(r.headers.get('content-type'),'image/jpeg'
 state.revision=4;state.data.settings.ogImage='https://untrusted.invalid/cover.jpg';
 assert.equal((await call('/api/admin/store','PUT',state,cookie)).status,422);
 
-console.log('PASS: 8 media objects, public store, D1 save + revision, login, logout, invalid auth, CSRF, invalid data, media upload, health, HTML, server-rendered OG/Twitter, canonical, default JPEG and custom SEO validation');
+console.log('PASS: media inventory, public store, D1 save + revision, login, logout, invalid auth, CSRF, invalid data, media upload, health, HTML, server-rendered OG/Twitter, canonical, default JPEG and custom SEO validation');
 
 // Public SSR, indexability, schema and all canonical routes use live published data.
 state.data.settings.ogImage=custom.url;
