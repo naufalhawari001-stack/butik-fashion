@@ -18,3 +18,12 @@
 button.primary:disabled{opacity:.5;cursor:not-allowed}
 .product-card h3 a:hover,.mini h3 a:hover{text-decoration:underline;text-underline-offset:4px}
 @media(max-width:650px){.product-page-grid{grid-template-columns:1fr;gap:16px}.product-page-grid>img{max-height:480px}.product-page-grid .detail-info{padding-top:0}.product-page{padding-top:25px}}
+
+/* Server-painted runway matches the same projection used by the animator. */
+.ssr-model{left:var(--x);top:auto;bottom:calc(100% - var(--foot));height:calc(83% * var(--scale));width:auto;max-width:88%;aspect-ratio:.58;transform:translateX(-50%);opacity:var(--opacity);filter:blur(var(--blur));z-index:var(--z)}
+.model{will-change:auto}
+.model[data-visible=false]{visibility:hidden}
+.stage.is-animating .model[data-visible=true]{will-change:transform,opacity,filter}
+.stage{contain:layout paint}
+
+.runway-bottom{min-width:0}.dots{min-width:0;overflow-x:auto;scrollbar-width:none}.dots::-webkit-scrollbar{display:none}.dot,.arrows{flex:none}.progress{min-width:18px}

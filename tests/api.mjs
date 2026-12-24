@@ -19,6 +19,37 @@ for(const tag of [
 ])assert.ok(html.includes(tag),tag);
 assert.equal((html.match(/property="og:title"/g)||[]).length,1);
 assert.ok(!html.includes('SEO_HEAD_START'));
+// Critical rendering is complete in server HTML; no second catalog request.
+const storeData=JSON.parse(html.match(/<script id="store-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+assert.equal(storeData.products.length,4);assert.equal(storeData.looks.length,4);assert.equal(storeData.settings.brand,'Atelier Sora');
+assert.equal((html.match(/class="model ssr-model"/g)||[]).length,3);
+assert.match(html,/src="\/media\/model-1.webp"[^>]+fetchpriority="high"/);
+assert.match(html,/src="\/media\/model-2.webp"[^>]+fetchpriority="low"/);
+assert.match(html,/src="\/media\/model-4.webp"[^>]+fetchpriority="low"/);
+assert.doesNotMatch(html,/src="\/media\/model-3.webp"/);
+assert.match(html,/data-look-product="coat"/);
+assert.match(html,/data-look="0" aria-current="true"/);
+const scriptPath=html.match(/src="(\/app\.js\?v=[a-f0-9]+)"/)[1];
+r=await call(scriptPath);assert.match(r.headers.get('cache-control'),/immutable/);const appTag=r.headers.get('etag'),appText=await r.text();assert.match(appText,/function runwayTransform/);assert.match(appText,/JSON.parse\(embedded.textContent\)/);
+r=await worker.fetch(new Request(base+scriptPath,{headers:{'If-None-Match':appTag}}),env);assert.equal(r.status,304);assert.equal(await r.text(),'');
+r=await call('/app.js?v=old');assert.doesNotMatch(r.headers.get('cache-control'),/immutable/);
+for(const path of ['/koleksi','/cerita','/produk/coat/ivory-tailored-coat']){
+  r=await call(path);const content=await r.text();assert.doesNotMatch(content,/src="\/media\/model-/);assert.match(content,/id="store-data"/);
+}
+r=await call('/koleksi');assert.match(await r.text(),/data-card="coat"/);
+r=await call('/?perf=1');assert.equal(r.headers.get('x-robots-tag'),'noindex, nofollow');assert.match(await r.text(),/src="\/perf-probe\.js\?v=[a-f0-9]+"/);
+r=await call('/');assert.doesNotMatch(await r.text(),/src="\/perf-probe\.js\?v=[a-f0-9]+"/);
+assert.equal((await call('/admin/performance')).status,302);
+r=await worker.fetch(new Request(base+'/media/model-1.webp',{headers:{'If-None-Match':'"test"'}}),env);assert.equal(r.status,304);assert.equal(await r.text(),'');
+// Test public edge cache, conditional hits, and bypass without real R2 writes.
+const edge=new Map(),jobs=[];globalThis.caches={default:{match:async request=>edge.get(request.url)?.clone(),put:async(request,response)=>{const bytes=await response.arrayBuffer();edge.set(request.url,new Response(bytes,{headers:response.headers}))}}};
+const ctx={waitUntil:p=>jobs.push(p)};
+let reads=0;const mediaGet=env.MEDIA.get;env.MEDIA.get=async k=>{reads++;return mediaGet(k)};
+r=await worker.fetch(new Request(base+'/media/model-1.webp'),env,ctx);assert.equal(r.headers.get('x-atelier-cache'),'MISS');await r.arrayBuffer();await Promise.all(jobs);
+r=await worker.fetch(new Request(base+'/media/model-1.webp?any=1'),env,ctx);assert.equal(r.headers.get('x-atelier-cache'),'HIT');assert.equal(reads,1);await r.arrayBuffer();
+r=await worker.fetch(new Request(base+'/media/model-1.webp',{headers:{'If-None-Match':'"test"'}}),env,ctx);assert.equal(r.status,304);
+r=await worker.fetch(new Request(base+'/media/model-1.webp',{headers:{'Cache-Control':'no-cache'}}),env,ctx);assert.equal(r.headers.get('x-atelier-cache'),'MISS');assert.equal(reads,2);await r.arrayBuffer();await Promise.all(jobs);delete globalThis.caches;env.MEDIA.get=mediaGet;
+console.log('PASS: SSR hydration/critical and deferred media, no runway requests on other pages, versioned assets/ETag, optional local probe, public media edge cache');
 r=await call('/og-cover-v1.jpg');assert.equal(r.status,200);assert.equal(r.headers.get('content-type'),'image/jpeg');
 const cover=Buffer.from(await r.arrayBuffer());assert.deepEqual(cover,readFileSync('public/og-cover-v1.jpg'));assert.ok(cover.length<300000);
 r=await call('/og-cover-v1.jpg','HEAD');assert.equal(r.status,200);assert.equal((await r.arrayBuffer()).byteLength,0);
@@ -29,6 +60,7 @@ assert.equal((await call('/api/admin/store')).status,401);
 assert.equal((await call('/api/admin/login','POST',{key:'wrong'})).status,401);
 assert.equal((await call('/api/admin/login','POST',{key:'test-only-not-production'},undefined,'https://foreign.example')).status,403);
 r=await call('/api/admin/login','POST',{key:'test-only-not-production'});assert.equal(r.status,200);let cookie=r.headers.get('set-cookie').split(';')[0];assert.match(r.headers.get('set-cookie'),/Secure; HttpOnly; SameSite=Strict/);
+r=await call('/admin/performance','GET',undefined,cookie);assert.equal(r.status,200);assert.equal(r.headers.get('x-robots-tag'),'noindex, nofollow');assert.match(await r.text(),/Tes performa website/);
 r=await call('/api/admin/store','GET',undefined,cookie);assert.equal(r.status,200);let state=await r.json();state.data.settings.brand='CMS Test';r=await call('/api/admin/store','PUT',state,cookie);assert.equal(r.status,200);assert.equal((await r.json()).revision,2);
 r=await call('/api/store');assert.equal((await r.json()).data.settings.brand,'CMS Test');
 assert.equal((await call('/api/admin/store','PUT',state,cookie)).status,409);

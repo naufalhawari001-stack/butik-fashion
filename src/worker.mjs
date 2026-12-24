@@ -32,7 +32,32 @@ async function login(req,env){
 async function upload(req,env){let length=Number(req.headers.get('Content-Length'));if(!length||length>3200000)return fail('File maksimum 3 MB',413);let form=await req.formData(),file=form.get('file');if(!(file instanceof File)||file.size<12||file.size>3000000)return fail('File tidak valid atau terlalu besar',413);
 const count=await env.DB.prepare('SELECT count(*) AS n FROM media').first();if(count.n>=100)return fail('Pustaka demo maksimum 100 gambar',409);let array=new Uint8Array(await file.arrayBuffer()),mime,ext;if(array[0]===137&&array[1]===80&&array[2]===78&&array[3]===71){mime='image/png';ext='png'}else if(array[0]===255&&array[1]===216&&array[2]===255){mime='image/jpeg';ext='jpg'}else if(String.fromCharCode(...array.slice(0,4))==='RIFF'&&String.fromCharCode(...array.slice(8,12))==='WEBP'){mime='image/webp';ext='webp'}else return fail('Hanya gambar PNG, JPEG atau WebP yang diperbolehkan',415);
 let key=crypto.randomUUID()+'.'+ext;await env.MEDIA.put(key,array,{httpMetadata:{contentType:mime}});try{await env.DB.prepare('INSERT INTO media(key,filename,mime,bytes) VALUES(?,?,?,?)').bind(key,file.name.slice(0,150),mime,file.size).run()}catch(e){await env.MEDIA.delete(key);throw e}return json({key,url:'/media/'+key},201)}
-export default {async fetch(req,env){try{
+const matchingETag=(req,etag)=>!!etag&&String(req.headers.get('If-None-Match')||'').split(',').some(value=>value.trim()==='*'||value.trim().replace(/^W\//,'')===etag.replace(/^W\//,''));
+function conditional(req,response){
+  if(matchingETag(req,response.headers.get('ETag'))){const headers=new Headers(response.headers);headers.delete('Content-Length');if(response.body)response.body.cancel().catch(()=>{});return new Response(null,{status:304,headers})}
+  if(req.method==='HEAD'){if(response.body)response.body.cancel().catch(()=>{});return new Response(null,{status:response.status,headers:response.headers})}
+  return response;
+}
+async function serveMedia(req,env,ctx,url,path){
+  const key=path.slice(7);
+  if(!/^[a-zA-Z0-9_.-]{1,128}$/.test(key))return fail('Tidak ditemukan',404);
+  // Media is already public. Cache only successful image GETs, never CMS data.
+  const cache=typeof caches!=='undefined'&&ctx?.waitUntil&&!req.headers.has('Range')?caches.default:null;
+  const cacheKey=new Request(url.origin+path,{method:'GET'});
+  if(cache&&!/no-cache|no-store/i.test(req.headers.get('Cache-Control')||'')){
+    try{const hit=await cache.match(cacheKey);if(hit){const headers=new Headers(hit.headers);headers.set('X-Atelier-Cache','HIT');return conditional(req,new Response(hit.body,{status:hit.status,headers}))}}catch(error){console.error('Media cache read',error?.message)}
+  }
+  const obj=req.method==='HEAD'&&typeof env.MEDIA.head==='function'?await env.MEDIA.head(key):await env.MEDIA.get(key);
+  if(!obj)return fail('Gambar tidak ditemukan',404);
+  const mime=obj.httpMetadata?.contentType||'image/webp';
+  if(!['image/png','image/webp','image/jpeg'].includes(mime))return fail('File tidak didukung',415);
+  const immutable=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.(?:png|jpe?g|webp)$/i.test(key);
+  const headers={...baseHeaders,'Content-Type':mime,'Cache-Control':immutable?'public, max-age=31536000, immutable':'public, max-age=86400','ETag':obj.httpEtag,...(Number.isFinite(obj.size)?{'Content-Length':String(obj.size)}:{}),'X-Atelier-Cache':'MISS'};
+  const response=conditional(req,new Response(req.method==='HEAD'?null:obj.body,{headers}));
+  if(cache&&req.method==='GET'&&response.status===200){try{ctx.waitUntil(cache.put(cacheKey,response.clone()).catch(error=>console.error('Media cache write',error?.message)))}catch(error){console.error('Media cache write',error?.message)}}
+  return response;
+}
+export default {async fetch(req,env,ctx){try{
 let url=new URL(req.url),path=url.pathname,method=req.method;
 if(path.startsWith('/api/')&&['POST','PUT','PATCH','DELETE'].includes(method)&&req.headers.get('Origin')!==url.origin)return fail('Origin tidak valid',403);
 if(path==='/api/health'&&method==='GET')return json({ok:true,service:'butik-fashion',database:!!(await env.DB.prepare('SELECT 1 AS ok').first())});
@@ -48,7 +73,7 @@ if(path.startsWith('/api/admin/')){
  if(path==='/api/admin/media'&&method==='POST')return upload(req,env);
  return fail('Tidak ditemukan',404);
 }
-if(path.startsWith('/media/')&&['GET','HEAD'].includes(method)){let key=path.slice(7);if(!/^[a-zA-Z0-9_.-]{1,128}$/.test(key))return fail('Tidak ditemukan',404);let obj=await env.MEDIA.get(key);if(!obj)return fail('Gambar tidak ditemukan',404);let mime=obj.httpMetadata?.contentType||'image/webp';if(!['image/png','image/webp','image/jpeg'].includes(mime))return fail('File tidak didukung',415);return new Response(method==='HEAD'?null:obj.body,{headers:{...baseHeaders,'Content-Type':mime,'Cache-Control':'public, max-age=86400','ETag':obj.httpEtag}})}
+if(path.startsWith('/media/')&&['GET','HEAD'].includes(method))return await serveMedia(req,env,ctx,url,path);
 // Render public, crawlable routes from published D1 data only. No database
 // migration or extra service is required; legacy settings remain valid.
 if(['GET','HEAD'].includes(method)&&(path==='/'||path==='/koleksi'||path==='/cerita'||path==='/koleksi/'||path==='/cerita/'||path.startsWith('/produk/')||path==='/robots.txt'||path==='/sitemap.xml')){
@@ -71,14 +96,16 @@ if(['GET','HEAD'].includes(method)&&(path==='/'||path==='/koleksi'||path==='/cer
     return new Response(method==='HEAD'?null:sitemap(url,data),{headers:{...headers,'Content-Type':'application/xml; charset=utf-8'}});
   }
   if(preview||url.searchParams.get('perf')==='1'||noindex(s,route))headers['X-Robots-Tag']='noindex, nofollow';
-  return new Response(method==='HEAD'?null:renderPage(assets['/'].content,url,data,route),{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
+  return new Response(method==='HEAD'?null:renderPage(assets['/'].content,url,data,route,assets['/perf-probe.js']?.version),{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
 }
 if(path==='/admin/performance'&&!await authorized(req,env))return new Response(null,{status:302,headers:{...baseHeaders,Location:'/admin','Cache-Control':'no-store','X-Robots-Tag':'noindex'}});
 let item=assets[path];if(item&&['GET','HEAD'].includes(method)){
-  const headers={...baseHeaders,'Content-Type':item.type,'Cache-Control':item.type.includes('html')?'no-store':item.base64?'public, max-age=86400':'public, max-age=300'};
+  const versioned=item.version&&url.searchParams.get('v')===item.version;
+  const headers={...baseHeaders,'Content-Type':item.type,'Cache-Control':item.type.includes('html')?'no-store':versioned?'public, max-age=31536000, immutable':item.base64?'public, max-age=86400':'public, max-age=300, must-revalidate',...(item.version?{ETag:'"'+item.version+'"'}:{})};
   if(path==='/admin'||path==='/admin/performance')headers['X-Robots-Tag']='noindex, nofollow';
-  if(item.base64)return new Response(method==='HEAD'?null:Uint8Array.from(atob(item.base64),c=>c.charCodeAt(0)),{headers});
-  return new Response(method==='HEAD'?null:item.content,{headers});
+  const body=method==='HEAD'?null:item.base64?Uint8Array.from(atob(item.base64),c=>c.charCodeAt(0)):item.content;
+  const response=new Response(body,{headers});
+  return item.type.includes('html')?response:conditional(req,response);
 }
 return fail('Halaman tidak ditemukan',404);
 }catch(e){console.error('Request failed',e?.message);return fail('Permintaan gagal. Coba lagi.',500)}}};
