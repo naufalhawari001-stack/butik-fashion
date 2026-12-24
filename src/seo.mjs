@@ -42,7 +42,7 @@ const meta=(name,value,type='property')=>'<meta '+type+'="'+name+'" content="'+e
 const safeJSON=value=>JSON.stringify(value).replace(/</g,'\\u003c').replace(/>/g,'\\u003e').replace(/&/g,'\\u0026');
 const jsonld=value=>'<script type="application/ld+json">'+safeJSON(value)+'</script>';
 export function seoHead(url,data,route){
-  const s=data.settings,brand=text(s.brand,60)||'Atelier Sora',origin=canonicalOrigin(url,s),canonical=absolute(route.path,origin),home=route.kind==='home',p=route.product;
+  const s=data.settings,brand=text([s.brand,s.brandTagline].filter(Boolean).join(' '),120)||'Atelier Sora',origin=canonicalOrigin(url,s),canonical=absolute(route.path,origin),home=route.kind==='home',p=route.product;
   let title,description,image,alt;
   if(p){
     title=text(p.seoTitle,100)||text(p.name+' — '+brand,100);
@@ -59,7 +59,7 @@ export function seoHead(url,data,route){
     image=s[prefix+'OgImage']||s.ogImage||COVER;alt=s[prefix+'OgImage']?'Foto '+(catalog?'koleksi':'butik')+' '+brand:text(s.ogImageAlt,160)||'Foto koleksi '+brand;
   }
   const imageUrl=absolute(image,origin),preview=url.searchParams.has('preview')||url.searchParams.get('perf')==='1',blocked=preview||noindex(s,route);
-  const organization={'@type':'Organization','@id':origin+'/#organization',name:brand,url:origin+'/',...(s.seoLogo?{logo:absolute(s.seoLogo,origin)}:{})};
+  const organization={'@type':'Organization','@id':origin+'/#organization',name:brand,url:origin+'/',...(s.seoLogo?{logo:absolute(s.seoLogo,origin)}:{}),...(s.whatsapp?{telephone:'+'+s.whatsapp}:{}),...(s.contactAddress?{address:{'@type':'PostalAddress',streetAddress:s.contactAddress,addressCountry:'ID'}}:{})};
   const graph=[organization,{'@type':'WebSite','@id':origin+'/#website',url:origin+'/',name:brand,inLanguage:'id-ID',publisher:{'@id':organization['@id']}}];
   if(p){
     graph.push({'@type':'Product','@id':canonical+'#product',url:canonical,name:p.name,image:[absolute(p.image,origin)],description:p.description||p.name,sku:p.id,category:p.category,...(p.color?{color:p.color}:{}),offers:{'@type':'Offer',url:canonical,price:p.price,priceCurrency:'IDR',availability:'https://schema.org/'+(p.stock>0?'InStock':'OutOfStock'),seller:{'@id':organization['@id']}}});
@@ -95,7 +95,7 @@ function initialModels(looks,blur){
 function clientStore(data){
   // Only public fields used by the storefront, never CMS/authentication data.
   const pick=(record,keys)=>Object.fromEntries(keys.filter(key=>record[key]!==undefined).map(key=>[key,record[key]]));
-  return {settings:pick(data.settings,['brand','season','headline','intro','about','whatsapp','accent','speed','blur','seoTitle']),looks:data.looks.map(l=>pick(l,['id','name','description','image','imageAlt','products'])),products:data.products.map(p=>pick(p,['id','name','category','description','color','price','stock','sizes','image','imageAlt','seoSlug']))};
+  return {settings:pick(data.settings,['brand','brandTagline','contactAddress','season','headline','intro','about','whatsapp','accent','speed','blur','seoTitle']),looks:data.looks.map(l=>pick(l,['id','name','description','image','imageAlt','products'])),products:data.products.map(p=>pick(p,['id','name','category','description','color','price','stock','sizes','image','imageAlt','seoSlug']))};
 }
 export function renderPage(template,url,data,route,probeVersion=''){
   const s=data.settings,look=data.looks[0],p=route.product;
@@ -104,7 +104,10 @@ export function renderPage(template,url,data,route,probeVersion=''){
   html=html.replace('<body>','<body data-page="'+route.kind+'">');
   const fill=(id,value)=>{const pattern=new RegExp('(<[^>]+\\bid="'+id+'"[^>]*>)[\\s\\S]*?(<\\/[^>]+>)');html=html.replace(pattern,(_,a,_innerEnd)=>a+e(value)+_innerEnd)};
   // The brand's original nested markup is replaced in one pass, avoiding mismatched closing tags.
-  html=html.replace(/(<a class="brand"[^>]*>)[\s\S]*?(<\/a>)/,(_,a,b)=>a+e(s.brand)+b);
+  html=html.replace(/(<a class="brand"[^>]*>)[\s\S]*?(<\/a>)/,(_,a,b)=>a+e(s.brand)+(s.brandTagline?'<small class="brand-subline">'+e(s.brandTagline)+'</small>':'')+b);
+  if(s.brandTagline)html=html.replace('<span id="footerTagline" hidden></span>','<span id="footerTagline">'+e(s.brandTagline)+'</span>');
+  if(s.contactAddress)html=html.replace('<address id="contactAddress" hidden></address>','<address id="contactAddress">'+e(s.contactAddress)+'</address>');
+  if(s.whatsapp)html=html.replace('<a id="contactWhatsApp" target="_blank" rel="noopener noreferrer" hidden></a>','<a id="contactWhatsApp" target="_blank" rel="noopener noreferrer" href="https://wa.me/'+e(s.whatsapp)+'">WhatsApp: +'+e(s.whatsapp)+'</a>');
   for(const [id,value] of [['footerBrand',s.brand],['season',s.season],['headline',s.headline],['intro',s.intro],['aboutTitle',s.brand],['aboutText',s.about],['lookName',look?.name||''],['lookDesc',look?.description||'']])fill(id,value);
   html=html.replace('<select id="category" aria-label="Kategori"><option>Semua</option></select>','<select id="category" aria-label="Kategori"><option>Semua</option>'+[...new Set(data.products.map(p=>p.category))].map(c=>'<option>'+e(c)+'</option>').join('')+'</select>');
   const view=route.kind==='home'?'runway':route.kind;
