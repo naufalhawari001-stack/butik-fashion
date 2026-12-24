@@ -7,7 +7,7 @@ Website butik demo yang orisinal, dengan runway interaktif berbasis CSS dan Vani
 - Cloudflare Worker: butik-fashion
 - D1: butik-fashion-db
 - R2: butik-fashion-media (Standard, private bucket; hanya gambar yang diakses melalui /media)
-- Deployment memakai Cloudflare API langsung. Neon tidak digunakan.
+- Deployment produksi otomatis melalui Cloudflare Workers Builds saat perubahan masuk ke branch `main`. Neon tidak digunakan.
 
 CMS menggunakan kunci admin acak panjang, hanya hash SHA-256 disimpan dalam secret Worker. Session disimpan sebagai hash di D1, cookie HttpOnly/Secure/SameSite Strict; percobaan login dibatasi. Jangan masukkan kunci admin asli ke Git. Untuk mengganti kunci admin, buat kunci acak baru dan ganti secret ADMIN_KEY_HASH dengan SHA-256 dari kunci baru; hapus session lama (DELETE FROM sessions menggunakan D1 bila rotasi). Tidak ada akun customer, pembayaran, atau reservasi stok otomatis. Stok berupa jumlah per produk, warna satu per produk, ukuran dipilih pengguna. Checkout menyalin pesan jika WhatsApp belum dikonfigurasi. Tidak ada pesanan riil atau pembayaran demo. Atur nomor WhatsApp melalui CMS sebelum digunakan.
 
@@ -28,7 +28,7 @@ Gunakan Node 24. npm run build menghasilkan src/assets.mjs. npm test menjalankan
 ## Integrasi GitHub dan Cloudflare Workers Builds
 Repository: https://github.com/naufalhawari001-stack/butik-fashion
 
-Hubungkan Worker Cloudflare yang **sudah ada**, yaitu butik-fashion, ke repository melalui Settings > Builds > Connect to Git. Pilih branch produksi main, root directory `/`, build command `npm test`, deploy command `npm run deploy`, dan Node.js 24 (set build variable `NODE_VERSION=24`). Nonaktifkan preview branch agar tidak terjadi deployment produksi dari pull request. Gunakan API token dengan cakupan minimum untuk Worker ini; token tidak disimpan di source code. Jika konfigurasi meminta account ID, gunakan akun Cloudflare pemilik Worker.
+Worker Cloudflare `butik-fashion` sudah dihubungkan ke repository melalui Settings > Builds > Connect to Git. Konfigurasi: branch produksi `main`, root directory `/`, build command `npm test`, deploy command `npm run deploy`, Node.js 24 (`NODE_VERSION=24`), dan preview branch nonaktif. Setiap push ke `main` memicu build baru; deployment dijalankan setelah pengujian berhasil. Gunakan API token dengan cakupan minimum untuk Worker ini; token tidak disimpan di source code. Jika konfigurasi meminta account ID, gunakan akun Cloudflare pemilik Worker.
 
 Script deploy hanya mengunggah kode ke Worker yang ada, memeriksa binding DB, MEDIA dan ADMIN_KEY_HASH sebelum dan sesudah upload, dan mempertahankan binding yang ada dengan keep_bindings. Tidak menghapus/membuat ulang database, bucket, secrets, atau routes. Gambar demo sudah ada di R2, dan media baru dikelola CMS. Jangan menyimpan API token, kunci admin, atau hash kunci admin ke Git.
 
