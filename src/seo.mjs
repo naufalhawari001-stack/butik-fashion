@@ -56,7 +56,7 @@ export function seoHead(url,data,route){
     description=text(s[prefix+'SeoDescription'],200)||text(catalog?'Jelajahi produk, harga, warna, dan ukuran koleksi '+brand+'.':s.about,160)||text('Kenali '+brand+'.',160);
     image=s[prefix+'OgImage']||s.ogImage||COVER;alt=s[prefix+'OgImage']?'Foto '+(catalog?'koleksi':'butik')+' '+brand:text(s.ogImageAlt,160)||'Foto koleksi '+brand;
   }
-  const imageUrl=absolute(image,origin),preview=url.searchParams.has('preview'),blocked=preview||noindex(s,route);
+  const imageUrl=absolute(image,origin),preview=url.searchParams.has('preview')||url.searchParams.get('perf')==='1',blocked=preview||noindex(s,route);
   const organization={'@type':'Organization','@id':origin+'/#organization',name:brand,url:origin+'/',...(s.seoLogo?{logo:absolute(s.seoLogo,origin)}:{})};
   const graph=[organization,{'@type':'WebSite','@id':origin+'/#website',url:origin+'/',name:brand,inLanguage:'id-ID',publisher:{'@id':organization['@id']}}];
   if(p){
@@ -82,6 +82,7 @@ function card(p,mini=false){
 export function renderPage(template,url,data,route){
   const s=data.settings,look=data.looks[0],p=route.product;
   let html=template.replace(/<!-- SEO_HEAD_START -->[\s\S]*?<!-- SEO_HEAD_END -->/,()=>seoHead(url,data,route));
+  if(url.searchParams.get('perf')==='1')html=html.replace('</head>','<script defer src="/perf-probe.js"></script></head>');
   html=html.replace('<body>','<body data-page="'+route.kind+'">');
   const fill=(id,value)=>{const pattern=new RegExp('(<[^>]+\\bid="'+id+'"[^>]*>)[\\s\\S]*?(<\\/[^>]+>)');html=html.replace(pattern,(_,a,_innerEnd)=>a+e(value)+_innerEnd)};
   // The brand's original nested markup is replaced in one pass, avoiding mismatched closing tags.

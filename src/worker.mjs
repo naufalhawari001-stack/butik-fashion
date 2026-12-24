@@ -70,12 +70,13 @@ if(['GET','HEAD'].includes(method)&&(path==='/'||path==='/koleksi'||path==='/cer
     if(s.seoNoindex)return new Response(null,{status:404,headers:{...headers,'X-Robots-Tag':'noindex'}});
     return new Response(method==='HEAD'?null:sitemap(url,data),{headers:{...headers,'Content-Type':'application/xml; charset=utf-8'}});
   }
-  if(preview||noindex(s,route))headers['X-Robots-Tag']='noindex, nofollow';
+  if(preview||url.searchParams.get('perf')==='1'||noindex(s,route))headers['X-Robots-Tag']='noindex, nofollow';
   return new Response(method==='HEAD'?null:renderPage(assets['/'].content,url,data,route),{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
 }
+if(path==='/admin/performance'&&!await authorized(req,env))return new Response(null,{status:302,headers:{...baseHeaders,Location:'/admin','Cache-Control':'no-store','X-Robots-Tag':'noindex'}});
 let item=assets[path];if(item&&['GET','HEAD'].includes(method)){
   const headers={...baseHeaders,'Content-Type':item.type,'Cache-Control':item.type.includes('html')?'no-store':item.base64?'public, max-age=86400':'public, max-age=300'};
-  if(path==='/admin')headers['X-Robots-Tag']='noindex, nofollow';
+  if(path==='/admin'||path==='/admin/performance')headers['X-Robots-Tag']='noindex, nofollow';
   if(item.base64)return new Response(method==='HEAD'?null:Uint8Array.from(atob(item.base64),c=>c.charCodeAt(0)),{headers});
   return new Response(method==='HEAD'?null:item.content,{headers});
 }
