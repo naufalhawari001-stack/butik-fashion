@@ -1,0 +1,2 @@
+import {readFileSync, writeFileSync} from 'node:fs';
+const names={'/':['index.html','text/html; charset=utf-8'],'/style.css':['style.css','text/css; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/admin':['admin.html','text/html; charset=utf-8'],'/admin.js':['admin.js','text/javascript; charset=utf-8']};const entries={};for(const [path,[name,type]] of Object.entries(names))entries[path]={type,content:readFileSync('public/'+name,'utf8')};writeFileSync('src/assets.mjs','export default '+JSON.stringify(entries)+';\n');
