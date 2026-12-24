@@ -6,7 +6,7 @@ import vm from 'node:vm';
 // No credentials, production records or browser installation are needed.
 const initial=JSON.parse(readFileSync('seed.json','utf8'));
 const media=[{key:'model-1.webp',filename:'model-1.webp'}];
-const elements=new Map(),handlers={},focusLog=[],requests=[];
+const elements=new Map(),handlers={},focusLog=[],requests=[],previewMessages=[];
 let persisted=structuredClone(initial),revision=1;
 const element=selector=>{
   if(!elements.has(selector))elements.set(selector,{
@@ -16,7 +16,7 @@ const element=selector=>{
     scrollIntoView(){focusLog.push(['scroll',selector])},
     focus(){focusLog.push(['focus',selector])},
     select(){focusLog.push(['select',selector])},
-    contentWindow:{postMessage(){}}
+    contentWindow:{postMessage(message){previewMessages.push(structuredClone(message));}}
   });
   return elements.get(selector);
 };
@@ -42,7 +42,7 @@ await new Promise(resolve=>setImmediate(resolve));
 const state=()=>JSON.parse(vm.runInContext('JSON.stringify(data)',ctx));
 const go=list=>tabs.find(t=>t.dataset.tab===list).onclick();
 const add=list=>{
-  const button={dataset:{new:list},closest:s=>s==='button'?button:null};
+  const button={dataset:{new:list},hasAttribute:()=>false,closest:s=>s==='button'?button:null};
   handlers.click({target:button});
 };
 const rename=(list,index,value)=>{
@@ -82,3 +82,80 @@ assert.equal(persisted.products[0].name,'Produk kedua');
 assert.equal(persisted.looks[0].name,'Look kedua');
 assert.match(element('#status').textContent,/Terbit!/);
 console.log('PASS: new products and looks first, focus/select/scroll, repeat-click guard, rename, tab changes, draft-only and published order');
+
+const toggleSort=()=>{
+  const button={dataset:{},hasAttribute:key=>key==='data-sort-toggle',closest:selector=>selector==='button'?button:null};
+  handlers.click({target:button});
+};
+const makeRow=(list,index)=>{
+  const classes=new Set();
+  const row={
+    dataset:{list,index:String(index),id:state()[list][index].id},
+    classList:{add:(...args)=>args.forEach(x=>classes.add(x)),remove:(...args)=>args.forEach(x=>classes.delete(x)),contains:x=>classes.has(x)},
+    closest:s=>s==='[data-sort-row]'?row:null,
+    contains:()=>false,
+    getBoundingClientRect:()=>({top:100,height:60})
+  };
+  return row;
+};
+const moveButton=(list,index,delta)=>{
+  const row=makeRow(list,index);
+  const button={dataset:{move:String(delta)},hasAttribute:()=>false,closest:s=>s==='button'?button:s==='[data-list]'?row:null};
+  handlers.click({target:button});
+};
+const drag=(list,from,target,after,{cancel=false}={})=>{
+  const source=makeRow(list,from),destination=makeRow(list,target);
+  const handle={closest:s=>s==='[data-sort-row]'?source:s==='.sort-handle'?handle:null};
+  const transfer={setData(){},setDragImage(){}};
+  handlers.dragstart({target:handle,dataTransfer:transfer});
+  assert.equal(source.classList.contains('dragging'),true);
+  const event={target:destination,clientY:after?151:105,dataTransfer:transfer,preventDefault(){}};
+  handlers.dragover(event);
+  if(from!==target)assert.equal(destination.classList.contains(after?'drop-after':'drop-before'),true);
+  if(cancel)handlers.dragend();else handlers.drop(event);
+  assert.equal(source.classList.contains('dragging'),false);
+  assert.equal(destination.classList.contains('drop-before'),false);
+  assert.equal(destination.classList.contains('drop-after'),false);
+};
+const writesBefore=requests.filter(([,method])=>method==='PUT').length;
+for(const list of ['products','looks']){
+  go(list);
+  const before=state()[list];
+  assert.match(element('#editor').innerHTML,/data-sort-toggle/);
+  // Up/down buttons work in the full form as well as in compact mode.
+  moveButton(list,0,1);
+  assert.deepEqual(state()[list].map(x=>x.id),[before[1].id,before[0].id,...before.slice(2).map(x=>x.id)]);
+  moveButton(list,1,-1);
+  assert.deepEqual(state()[list],before);
+  toggleSort();
+  assert.match(element('#editor').innerHTML,/class="sort-list"/);
+  assert.match(element('#editor').innerHTML,/draggable="true"/);
+  assert.doesNotMatch(element('#editor').innerHTML,/data-key="name"/);
+  moveButton(list,0,-1);
+  moveButton(list,before.length-1,1);
+  assert.deepEqual(state()[list],before);
+  drag(list,0,before.length-1,true);
+  assert.deepEqual(state()[list], [...before.slice(1),before[0]]);
+  assert.match(element('#status').textContent,/dipindahkan ke urutan/);
+  drag(list,before.length-1,0,false);
+  assert.deepEqual(state()[list],before);
+  drag(list,0,2,true,{cancel:true});
+  assert.deepEqual(state()[list],before);
+  drag(list,0,2,false);
+  assert.deepEqual(state()[list],[before[1],before[0],...before.slice(2)]);
+  moveButton(list,1,1);
+  assert.deepEqual(state()[list],[before[1],before[2],before[0],...before.slice(3)]);
+  const ordered=state()[list];
+  toggleSort();
+  assert.match(element('#editor').innerHTML,/data-key="name"/);
+  assert.deepEqual(state()[list],ordered);
+}
+assert.equal(requests.filter(([,method])=>method==='PUT').length,writesBefore);
+const sorted=state();
+await new Promise(resolve=>setTimeout(resolve,180));
+assert.deepEqual(previewMessages.at(-1).data,sorted);
+await element('#save').onclick();
+assert.deepEqual(persisted,sorted);
+await vm.runInContext('load()',ctx);
+assert.deepEqual(state(),sorted);
+console.log('PASS: compact ordering UI, desktop drag before/after, button reorder, boundaries/cancel, draft order, live preview and publish/reload without changing IDs');
