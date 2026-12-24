@@ -6,7 +6,7 @@ const entries={};
 for(const [path,[name,type]] of Object.entries(names)){
   if(type.includes('html'))continue;
   let content=readFileSync('public/'+name,'utf8');
-  if(path==='/app.js')content=content.replace('/* RUNWAY_MATH */',()=>readFileSync('src/runway.mjs','utf8').replace(/^export /gm,''));
+  if(path==='/app.js')content=content.replace('/* RUNWAY_MATH */',()=>readFileSync('src/runway.mjs','utf8').replace(/^export /gm,'')).replace('/* ORDER_HELPERS */',()=>readFileSync('src/order.mjs','utf8').replace(/^export /gm,''));
   entries[path]={type,content,version:hash(content)};
 }
 for(const [path,[name,type]] of Object.entries(names)){

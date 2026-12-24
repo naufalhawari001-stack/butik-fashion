@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {orderQuantity,orderMessage,orderLink} from '../src/order.mjs';
+assert.equal(orderQuantity('2',2),2);
+for(const x of [0,-1,1.5,'',NaN,3])assert.equal(orderQuantity(x,2),0);
+assert.equal(orderQuantity(1,0),0);
+const msg=orderMessage('Atelier Sora',[{name:'Coat',quantity:2,size:'M',price:599000},{name:'Dress',quantity:1,size:'S',price:429000}],x=>'Rp '+x);
+assert.match(msg,/2 × Coat \(M\) — Rp 1198000/);
+assert.match(msg,/Subtotal produk: Rp 1627000/);
+assert.equal(orderLink('',msg),'');
+assert.equal(orderLink('abc',msg),'');
+const u=new URL(orderLink('6281234567890',msg));
+assert.equal(u.origin,'https://wa.me');assert.equal(u.searchParams.get('text'),msg);
+console.log('PASS: explicit size/quantity, stock limits, exact subtotal and safe customer-editable WhatsApp draft');

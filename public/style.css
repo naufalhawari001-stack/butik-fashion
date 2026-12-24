@@ -27,3 +27,26 @@ button.primary:disabled{opacity:.5;cursor:not-allowed}
 .stage{contain:layout paint}
 
 .runway-bottom{min-width:0}.dots{min-width:0;overflow-x:auto;scrollbar-width:none}.dots::-webkit-scrollbar{display:none}.dot,.arrows{flex:none}.progress{min-width:18px}
+
+/* Keep only the visible runway layers ready for compositing before a gesture.
+   Exact projection, opacity and blur still come from the shared runway math. */
+.model[data-visible=true]{will-change:transform,opacity,filter}
+#models{position:absolute;inset:0;pointer-events:none}
+#lookProducts{contain:layout style}
+
+/* Direct purchase: size and quantity on a single row, clear subtotal and CTA. */
+.order-options{display:grid;grid-template-columns:minmax(0,1fr) minmax(125px,.8fr);gap:12px;align-items:end}
+.order-options label{display:block;font-size:13px;font-weight:600;margin:0 0 7px}
+.order-options select{height:46px;margin:0;padding:8px 12px}
+.order-qty{display:grid;grid-template-columns:40px minmax(32px,1fr) 40px;height:46px;border:1px solid var(--line);background:var(--paper)}
+.order-qty button{font-size:20px;padding:0}
+.order-qty button:disabled,.secondary-order:disabled{opacity:.45;cursor:not-allowed}
+.order-qty input{appearance:textfield;-moz-appearance:textfield;min-width:0;width:100%;border:none;text-align:center;background:transparent;color:inherit;padding:0}
+.order-qty input::-webkit-inner-spin-button,.order-qty input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.order-subtotal{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:16px 0 12px;font-size:14px}
+.order-actions{display:grid;gap:8px}
+.secondary-order{min-height:44px;border:1px solid var(--accent);color:var(--accent);border-radius:3px;font-size:13px;font-weight:600}
+.order-note{font-size:11px!important;line-height:1.45!important;margin:9px 0!important}
+#drawerBottom .primary{width:100%;min-height:46px}
+#drawerBottom{position:sticky;bottom:-24px;background:var(--paper);padding-bottom:14px;border-top:1px solid var(--line)}
+@media(max-width:600px){#detail{max-height:94dvh;width:95vw}.detail-grid img{height:min(29dvh,230px)}.order-options{grid-template-columns:minmax(0,1fr) minmax(130px,.85fr)}.detail-info>p{margin:9px 0}.detail-info .primary{min-height:46px}.order-qty button{min-height:44px}#drawerBottom{bottom:-24px}}
