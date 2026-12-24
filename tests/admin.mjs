@@ -5,7 +5,7 @@ import vm from 'node:vm';
 // Exercise the actual admin event handlers with a lightweight DOM/API double.
 // No credentials, production records or browser installation are needed.
 const initial=JSON.parse(readFileSync('seed.json','utf8'));
-const media=[{key:'model-1.webp',filename:'model-1.webp'}];
+const media=[{key:'model-1.webp',filename:'model-1.webp',mime:'image/webp'},{key:'social.jpg',filename:'social.jpg',mime:'image/jpeg'}];
 const elements=new Map(),handlers={},focusLog=[],requests=[],previewMessages=[];
 let persisted=structuredClone(initial),revision=1,dragRows=[];
 const element=selector=>{
@@ -177,3 +177,19 @@ assert.deepEqual(persisted,sorted);
 await vm.runInContext('load()',ctx);
 assert.deepEqual(state(),sorted);
 console.log('PASS: compact ordering UI, pointer drag mouse/touch before/after, button reorder, boundaries/cancel, draft order, live preview and publish/reload without changing IDs');
+
+go('settings');
+assert.match(element('#editor').innerHTML,/data-key="seoTitle"/);
+assert.match(element('#editor').innerHTML,/data-key="seoDescription"/);
+assert.match(element('#editor').innerHTML,/data-key="ogImage"/);
+assert.match(element('#editor').innerHTML,/og-cover-v1.jpg/);
+assert.match(element('#editor').innerHTML,/social.jpg/);
+const imagePreview={src:''};
+for(const [key,value] of [['seoTitle','SEO butik'],['seoDescription','Koleksi busana'],['ogImage','/media/social.jpg'],['ogImageAlt','Foto koleksi']]){
+  handlers.input({target:{dataset:{key},type:'text',value,closest:()=>null,previousElementSibling:imagePreview}});
+}
+assert.equal(imagePreview.src,'/media/social.jpg');
+await element('#save').onclick();
+assert.equal(persisted.settings.seoTitle,'SEO butik');
+assert.equal(persisted.settings.ogImage,'/media/social.jpg');
+console.log('PASS: optional CMS SEO fields, image selection and draft publishing');
