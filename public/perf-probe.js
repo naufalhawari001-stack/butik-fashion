@@ -1,7 +1,7 @@
 // Opt-in local lab only; no beacon, server storage or normal-page overhead.
 (()=>{
   const supported=typeof PerformanceObserver!=='undefined'?PerformanceObserver.supportedEntryTypes||[]:[];
-  let lcp=null,cls=0,session=0,firstShift=null,lastShift=null,frameP95=null,sampling=false,visibilityChanges=0;
+  let lcp=null,cls=0,session=0,firstShift=null,lastShift=null,frameP95=null,frameSamples=0,idleFrameP95=null,idleFrameSamples=0,sampling=false,visibilityChanges=0;
   const run=new URLSearchParams(location.search).get('run');
   const interactions=new Map();let eventCount=0,longestTask=0;
   const watch=(type,callback,options={})=>{
@@ -20,8 +20,9 @@
     // INP uses the high-percentile interaction per page visit, not each DOM event.
     // The browser's minimum observable event duration is 16 ms; report it as an
     // upper bound rather than inventing an exact value for unobserved fast events.
-    const rank=Math.floor(count/50),candidate=samples[rank],inp=count?round(candidate?.duration??16):null;
-    return {run,viewport:innerWidth+' × '+innerHeight,ttfb:round(nav?.responseStart),fcp:round(paints.find(e=>e.name==='first-contentful-paint')?.startTime),lcp:round(lcp),cls:supported.includes('layout-shift')?Number(cls.toFixed(4)):null,inp,inpUpperBound:!!count&&!candidate,interaction:round(samples[0]?.duration),interactions:count,observedInteractions:samples.length,eventCount,slowest:samples.slice(0,5).map(x=>({...x,inputDelay:round(x.inputDelay),processing:round(x.processing),presentation:round(x.presentation)})),longestTask:round(longestTask),frameP95,visibility:document.visibilityState,visibilityChanges,resources:resources.length,apiRequests:resources.filter(e=>new URL(e.name).pathname==='/api/store').length,imageRequests:unique.size,imagePaths:[...unique],imageBytes:images.reduce((sum,e)=>sum+(e.encodedBodySize||0),0),transferBytes:(nav?.transferSize||0)+resources.reduce((sum,e)=>sum+(e.transferSize||0),0),loadedImages:[...document.images].filter(i=>i.complete&&i.naturalWidth>0).length,look:document.querySelector('#lookName')?.textContent??'',horizontalOverflow:document.documentElement.scrollWidth>document.documentElement.clientWidth,route:location.pathname};
+    const supportedINP=supported.includes('event'),nativeCount=typeof performance.interactionCount==='number';
+    const rank=Math.floor(count/50),candidate=samples[rank],inp=supportedINP&&count&&(candidate||nativeCount)?round(candidate?.duration??16):null;
+    return {run,viewport:innerWidth+' × '+innerHeight,ttfb:round(nav?.responseStart),fcp:round(paints.find(e=>e.name==='first-contentful-paint')?.startTime),lcp:round(lcp),cls:supported.includes('layout-shift')?Number(cls.toFixed(4)):null,inp,inpUpperBound:inp!==null&&!!count&&!candidate,inpPartial:!nativeCount,interaction:round(samples[0]?.duration),interactions:count,observedInteractions:samples.length,eventCount,slowest:samples.slice(0,5).map(x=>({...x,inputDelay:round(x.inputDelay),processing:round(x.processing),presentation:round(x.presentation)})),longestTask:round(longestTask),frameP95,frameSamples,idleFrameP95,idleFrameSamples,visibility:document.visibilityState,visibilityChanges,resources:resources.length,apiRequests:resources.filter(e=>new URL(e.name).pathname==='/api/store').length,imageRequests:unique.size,imagePaths:[...unique],imageBytes:images.reduce((sum,e)=>sum+(e.encodedBodySize||0),0),transferBytes:(nav?.transferSize||0)+resources.reduce((sum,e)=>sum+(e.transferSize||0),0),loadedImages:[...document.images].filter(i=>i.complete&&i.naturalWidth>0).length,look:document.querySelector('#lookName')?.textContent??'',horizontalOverflow:document.documentElement.scrollWidth>document.documentElement.clientWidth,route:location.pathname};
   }
   let scheduled=false,previousReport='';
   function report(){
@@ -34,11 +35,23 @@
   function reportSoon(){if(scheduled)return;scheduled=true;setTimeout(report,160)}
   addEventListener('load',reportSoon,{once:true});
   document.addEventListener('visibilitychange',()=>{visibilityChanges++;reportSoon()});
+  const p95=values=>round([...values].sort((a,b)=>a-b)[Math.max(0,Math.ceil(values.length*.95)-1)]);
+  // A separate no-input baseline exposes sparse or heavily throttled frames.
+  // Never discard or relabel the raw Event Timing result on that basis.
+  function baseline(){
+    if(document.visibilityState!=='visible')return;
+    let previous=0,start=0;const intervals=[];
+    const tick=t=>{if(!start)start=t;if(previous)intervals.push(t-previous);previous=t;
+      if(t-start<1300)requestAnimationFrame(tick);
+      else{idleFrameSamples=intervals.length;idleFrameP95=p95(intervals);reportSoon()}};
+    requestAnimationFrame(tick);
+  }
+  if(document.readyState==='complete')baseline();else addEventListener('load',baseline,{once:true});
   function sampleFrames(e){
     reportSoon();
     if(sampling||!e.target?.closest?.('#stage, #next, #prev, .dot'))return;
     sampling=true;let previous=0,start=0,intervals=[];
-    const tick=t=>{if(!start)start=t;if(previous)intervals.push(t-previous);previous=t;if(t-start<1300)requestAnimationFrame(tick);else{sampling=false;intervals.sort((a,b)=>a-b);frameP95=round(intervals[Math.max(0,Math.ceil(intervals.length*.95)-1)]);reportSoon()}};
+    const tick=t=>{if(!start)start=t;if(previous)intervals.push(t-previous);previous=t;if(t-start<1300)requestAnimationFrame(tick);else{sampling=false;frameSamples=intervals.length;frameP95=p95(intervals);reportSoon()}};
     requestAnimationFrame(tick);
   }
   addEventListener('pointerup',sampleFrames,{passive:true});

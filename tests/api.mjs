@@ -40,6 +40,9 @@ r=await call('/koleksi');assert.match(await r.text(),/data-card="coat"/);
 r=await call('/?perf=1');assert.equal(r.headers.get('x-robots-tag'),'noindex, nofollow');assert.match(await r.text(),/src="\/perf-probe\.js\?v=[a-f0-9]+"/);
 r=await call('/');assert.doesNotMatch(await r.text(),/src="\/perf-probe\.js\?v=[a-f0-9]+"/);
 assert.equal((await call('/admin/performance')).status,302);
+r=await call('/tes-performa?mode=mobile');assert.equal(r.status,200);assert.equal(r.headers.get('x-robots-tag'),'noindex, nofollow');assert.match(await r.text(),/Tes performa website/);
+assert.equal((await call('/api/admin/store')).status,401);
+
 r=await worker.fetch(new Request(base+'/media/model-1.webp',{headers:{'If-None-Match':'"test"'}}),env);assert.equal(r.status,304);assert.equal(await r.text(),'');
 // Test public edge cache, conditional hits, and bypass without real R2 writes.
 const edge=new Map(),jobs=[];globalThis.caches={default:{match:async request=>edge.get(request.url)?.clone(),put:async(request,response)=>{const bytes=await response.arrayBuffer();edge.set(request.url,new Response(bytes,{headers:response.headers}))}}};

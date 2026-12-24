@@ -52,3 +52,13 @@ assert.ok(maxSamples<160,'keyframe generation must stay bounded');
 assert.deepEqual(runwayParticipants(4,5,5).sort(),[0,1,3,4]);
 assert.deepEqual(runwayParticipants(0,1,5).sort(),[0,1,2,4]);
 console.log('PASS: '+animationChecks+' mobile keyframe interpolation comparisons, max '+largestPositionError.toFixed(3)+'px position, '+largestHeightError.toFixed(3)+'px height, '+largestOpacityError.toFixed(4)+' opacity, '+largestBlurError.toFixed(3)+'px blur delta, '+maxSamples+' keyframes per model');
+
+// Idle prewarm scheduling is independent from the visual renderer.
+import {runwayWarmDelay} from '../src/runway.mjs';
+const idle={pagePainted:true,visible:true,busy:false,inFlight:false,saveData:false,effectiveType:'4g',now:500,quietUntil:500};
+assert.equal(runwayWarmDelay(idle),0);
+assert.equal(runwayWarmDelay({...idle,now:100}),400);
+for(const state of [{pagePainted:false},{visible:false},{busy:true},{inFlight:true},{saveData:true},{effectiveType:'2g'},{effectiveType:'slow-2g'}]){
+  assert.equal(runwayWarmDelay({...idle,...state}),null);
+}
+console.log('PASS: runway background decode waits for paint, quiet time, visibility and single in-flight work; respects data saver');

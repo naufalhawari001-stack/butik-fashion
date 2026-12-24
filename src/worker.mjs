@@ -99,10 +99,12 @@ if(['GET','HEAD'].includes(method)&&(path==='/'||path==='/koleksi'||path==='/cer
   return new Response(method==='HEAD'?null:renderPage(assets['/'].content,url,data,route,assets['/perf-probe.js']?.version),{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
 }
 if(path==='/admin/performance'&&!await authorized(req,env))return new Response(null,{status:302,headers:{...baseHeaders,Location:'/admin','Cache-Control':'no-store','X-Robots-Tag':'noindex'}});
-let item=assets[path];if(item&&['GET','HEAD'].includes(method)){
+// This isolated public lab only displays the public storefront in test mode.
+// The CMS and its APIs remain authenticated; this page is never indexed.
+let item=assets[path==='/tes-performa'?'/admin/performance':path];if(item&&['GET','HEAD'].includes(method)){
   const versioned=item.version&&url.searchParams.get('v')===item.version;
   const headers={...baseHeaders,'Content-Type':item.type,'Cache-Control':item.type.includes('html')?'no-store':versioned?'public, max-age=31536000, immutable':item.base64?'public, max-age=86400':'public, max-age=300, must-revalidate',...(item.version?{ETag:'"'+item.version+'"'}:{})};
-  if(path==='/admin'||path==='/admin/performance')headers['X-Robots-Tag']='noindex, nofollow';
+  if(path==='/admin'||path==='/admin/performance'||path==='/tes-performa')headers['X-Robots-Tag']='noindex, nofollow';
   const body=method==='HEAD'?null:item.base64?Uint8Array.from(atob(item.base64),c=>c.charCodeAt(0)):item.content;
   const response=new Response(body,{headers});
   return item.type.includes('html')?response:conditional(req,response);

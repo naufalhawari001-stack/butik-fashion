@@ -18,7 +18,7 @@ const altFor=p=>p.imageAlt?.trim()||p.name;
 const modulo=(x,n)=>((x%n)+n)%n;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)'), mobile=matchMedia('(max-width:600px)');
 function notify(msg){$('#toast').textContent=msg;$('#toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('show'),2500)}
-let productById=new Map(),modelEls=[],modelStates=[],snap=null,idleWarm=0,idleWarmType='',activePointer=null,dotEls=[],stageW=0,stageH=0,runwayReady=false,catalogReady=false,stageLeft=0,lookTemplates=[],lookProductTimer=0,lookProductFrame=0,renderedLook=-1,catalogCards=[],filterIndex=new Map();
+let productById=new Map(),modelEls=[],modelStates=[],snap=null,idleWarm=0,idleWarmType='',warmInFlight=false,firstPaintReady=false,warmQuietUntil=0,activePointer=null,dotEls=[],stageW=0,stageH=0,runwayReady=false,catalogReady=false,stageLeft=0,lookTemplates=[],lookProductTimer=0,lookProductFrame=0,renderedLook=-1,catalogCards=[],filterIndex=new Map();
 const stage=$('#stage'),models=$('#models'),dots=$('#dots');
 const lookName=$('#lookName'),lookDesc=$('#lookDesc'),lookNumber=$('#lookNumber'),progressBar=$('#progressBar'),lookProducts=$('#lookProducts');
 const productsEl=$('#products'),categoryEl=$('#category'),searchEl=$('#search');
@@ -56,26 +56,47 @@ function cancelIdleWarm(){
   if(idleWarmType==='idle')cancelIdleCallback(idleWarm);else clearTimeout(idleWarm);
   idleWarm=0;idleWarmType='';
 }
+function warmDelay(){
+  return runwayWarmDelay({pagePainted:firstPaintReady,visible:document.visibilityState==='visible',
+    busy:dragging||!!raf||!!snap,inFlight:warmInFlight,saveData:navigator.connection?.saveData,
+    effectiveType:navigator.connection?.effectiveType,now:performance.now(),quietUntil:warmQuietUntil});
+}
 function scheduleIdleWarm(){
-  if(idleWarm||!mobile.matches||view!=='runway'||!runwayReady||navigator.connection?.saveData||/2g/.test(navigator.connection?.effectiveType||''))return;
+  if(idleWarm||!mobile.matches||view!=='runway'||!runwayReady)return;
+  const delay=warmDelay();
+  if(delay===null)return;
   const center=modelStates[modulo(Math.round(p),modelStates.length)];
   if(!center?.ready)return;
   const next=modelStates.map((state,i)=>({state,i,d:Math.abs(runwayDistance(i,p,modelStates.length))}))
     .filter(x=>x.d<=2.05&&!x.state.decoding).sort((a,b)=>a.d-b.d)[0];
   if(!next)return;
-  const run=()=>{
+  if(delay>0){idleWarmType='timer';idleWarm=setTimeout(()=>{idleWarm=0;idleWarmType='';scheduleIdleWarm()},delay);return}
+  const run=deadline=>{
     idleWarm=0;idleWarmType='';
-    if(!runwayReady||view!=='runway'||dragging||raf||snap||!mobile.matches)return;
+    if(!runwayReady||view!=='runway'||!mobile.matches||warmDelay()!==0)return;
+    // An idle callback with almost no remaining budget must not start a decode.
+    if(deadline&&deadline.timeRemaining()<8){warmQuietUntil=performance.now()+100;scheduleIdleWarm();return}
     const {state,i}=next;if(modelStates[i]!==state)return;
-    state.decoding=true;loadModel(i);
-    // Decode one image at a time after the LCP model is loaded. Never start
-    // background decode from a pointer or animation frame.
-    const done=()=>{if(modelStates[i]===state&&view==='runway')scheduleIdleWarm()};
-    if(typeof state.img.decode==='function')state.img.decode().then(done,done);else done();
+    state.decoding=true;warmInFlight=true;loadModel(i);
+    // At most one decode promise in flight, even if other model loads finish.
+    const done=()=>{warmInFlight=false;scheduleIdleWarm()};
+    if(typeof state.img.decode==='function'){try{state.img.decode().then(done,done)}catch{done()}}else done();
   };
   if(typeof requestIdleCallback==='function'){idleWarmType='idle';idleWarm=requestIdleCallback(run)}
   else{idleWarmType='timer';idleWarm=setTimeout(run,250)}
 }
+// Wait until the initial page load and a presentation opportunity have passed;
+// the first three visible runway models still load normally and on demand.
+function afterInitialPaint(){
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    firstPaintReady=true;warmQuietUntil=performance.now()+500;scheduleIdleWarm();
+  }));
+}
+if(document.readyState==='complete')afterInitialPaint();else addEventListener('load',afterInitialPaint,{once:true});
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState!=='visible')cancelIdleWarm();
+  else{warmQuietUntil=Math.max(warmQuietUntil,performance.now()+250);scheduleIdleWarm()}
+});
 function prepareRunway(hydrate){
   if(runwayReady)return;
   const existing=new Map(hydrate?[...models.querySelectorAll('[data-model]')].map(el=>[Number(el.dataset.model),el]):[]);
@@ -184,7 +205,7 @@ function syncSnap(){
 function settleDone(){
   raf=0;last=0;stage.classList.remove('is-animating');
   if(!dragging&&Math.abs(p)>data.looks.length*10){target=p=modulo(p,data.looks.length);paint()}
-  if(!dragging)scheduleIdleWarm();
+  if(!dragging){warmQuietUntil=Math.max(warmQuietUntil,performance.now()+250);scheduleIdleWarm()}
 }
 function tick(t){
   if(!data||view!=='runway'||!runwayReady){stopAnimation();return}

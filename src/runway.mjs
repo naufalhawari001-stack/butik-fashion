@@ -84,3 +84,11 @@ export function runwayFrame(pose,quantize=false){
   const b=quantize?Math.round(radius*4)/4:radius;
   return {transform:'translate3d('+t.x.toFixed(3)+'px,'+t.y.toFixed(3)+'px,0) scale('+t.scale.toFixed(5)+')',opacity:String(g.opacity),filter:'blur('+b.toFixed(2)+'px)'};
 }
+
+// Background image decoding must not compete with first paint or a gesture.
+// A positive result is the remaining quiet time; null means wait for a
+// readiness/visibility/animation/decode completion event before trying again.
+export function runwayWarmDelay({pagePainted,visible,busy,inFlight,saveData,effectiveType,now,quietUntil}){
+  if(!pagePainted||!visible||busy||inFlight||saveData||/2g/.test(effectiveType||''))return null;
+  return Math.max(0,Math.ceil(quietUntil-now));
+}
