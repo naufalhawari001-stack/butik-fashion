@@ -23,7 +23,7 @@ for(const [key,type] of Object.entries(expected)){
 const form=new FormData();
 const metadata={main_module:'worker.mjs',compatibility_date:settings.compatibility_date||'2026-01-01',compatibility_flags:settings.compatibility_flags||[],keep_bindings:['d1','r2_bucket','secret_text','plain_text'],bindings:[]};
 form.append('metadata',new Blob([JSON.stringify(metadata)],{type:'application/json'}));
-for(const file of ['worker.mjs','assets.mjs','seo.mjs','runway.mjs'])form.append(file,new Blob([readFileSync('src/'+file)],{type:'application/javascript+module'}),file);
+for(const file of ['worker.mjs','assets.mjs','seo.mjs','runway.mjs','vitals.mjs'])form.append(file,new Blob([readFileSync('src/'+file)],{type:'application/javascript+module'}),file);
 const deployed=await request(endpoint,{method:'PUT',body:form});
 console.log('Worker deployed:',deployed.id,deployed.deployment_id);
 const after=await request(endpoint+'/settings');

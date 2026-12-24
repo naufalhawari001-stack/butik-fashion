@@ -19,6 +19,12 @@ for(const tag of [
 ])assert.ok(html.includes(tag),tag);
 assert.equal((html.match(/property="og:title"/g)||[]).length,1);
 assert.ok(!html.includes('SEO_HEAD_START'));
+const rumPath=html.match(/<script async fetchpriority="low" src="(\/vitals\.js\?v=[a-f0-9]+)"/)[1];
+r=await call(rumPath);assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/immutable/);assert.match(await r.text(),/sendBeacon/);
+assert.doesNotMatch(await (await call('/?perf=1')).text(),/src="\/vitals\.js/);
+assert.doesNotMatch(await (await call('/?preview=1')).text(),/src="\/vitals\.js/);
+assert.equal((await call('/admin/vitals')).status,302);
+assert.equal((await call('/api/admin/vitals')).status,401);
 // Critical rendering is complete in server HTML; no second catalog request.
 const storeData=JSON.parse(html.match(/<script id="store-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
 assert.equal(storeData.products.length,4);assert.equal(storeData.looks.length,4);assert.equal(storeData.settings.brand,'Atelier Sora');
@@ -63,6 +69,10 @@ assert.equal((await call('/api/admin/store')).status,401);
 assert.equal((await call('/api/admin/login','POST',{key:'wrong'})).status,401);
 assert.equal((await call('/api/admin/login','POST',{key:'test-only-not-production'},undefined,'https://foreign.example')).status,403);
 r=await call('/api/admin/login','POST',{key:'test-only-not-production'});assert.equal(r.status,200);let cookie=r.headers.get('set-cookie').split(';')[0];assert.match(r.headers.get('set-cookie'),/Secure; HttpOnly; SameSite=Strict/);
+r=await call('/admin/vitals','GET',undefined,cookie);assert.equal(r.status,200);assert.equal(r.headers.get('x-robots-tag'),'noindex, nofollow');assert.match(await r.text(),/Monitoring Core Web Vitals/);
+r=await call('/api/admin/vitals','GET',undefined,cookie);assert.equal(r.status,200);assert.equal((await r.json()).todaySamples,0);
+r=await worker.fetch(new Request(base+'/api/vitals',{method:'POST',headers:{Origin:base,'Content-Type':'text/plain','User-Agent':'Mozilla/5.0 Chrome/130.0',Referer:base+'/'},body:JSON.stringify({v:1,device:'desktop',page:'home',lcp:1800,inp:80,cls:0})}),env);assert.equal(r.status,204);
+r=await call('/api/admin/vitals?days=7&page=home','GET',undefined,cookie);assert.equal(r.status,200);let vitals=await r.json();assert.equal(vitals.todaySamples,1);assert.equal(vitals.devices[0].metrics.inp.p75,80);assert.equal(vitals.devices[0].metrics.cls.p75,0);
 r=await call('/admin/performance','GET',undefined,cookie);assert.equal(r.status,200);assert.equal(r.headers.get('x-robots-tag'),'noindex, nofollow');assert.match(await r.text(),/Tes performa website/);
 r=await call('/api/admin/store','GET',undefined,cookie);assert.equal(r.status,200);let state=await r.json();state.data.settings.brand='CMS Test';r=await call('/api/admin/store','PUT',state,cookie);assert.equal(r.status,200);assert.equal((await r.json()).revision,2);
 r=await call('/api/store');assert.equal((await r.json()).data.settings.brand,'CMS Test');

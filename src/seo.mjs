@@ -97,10 +97,11 @@ function clientStore(data){
   const pick=(record,keys)=>Object.fromEntries(keys.filter(key=>record[key]!==undefined).map(key=>[key,record[key]]));
   return {settings:pick(data.settings,['brand','brandTagline','contactAddress','season','headline','intro','about','whatsapp','accent','speed','blur','seoTitle']),looks:data.looks.map(l=>pick(l,['id','name','description','image','imageAlt','products'])),products:data.products.map(p=>pick(p,['id','name','category','description','color','price','stock','sizes','image','imageAlt','seoSlug']))};
 }
-export function renderPage(template,url,data,route,probeVersion=''){
+export function renderPage(template,url,data,route,probeVersion='',vitalsVersion=''){
   const s=data.settings,look=data.looks[0],p=route.product;
   let html=template.replace(/<!-- SEO_HEAD_START -->[\s\S]*?<!-- SEO_HEAD_END -->/,()=>seoHead(url,data,route));
   if(url.searchParams.get('perf')==='1')html=html.replace('</head>','<script defer src="/perf-probe.js'+(probeVersion?'?v='+e(probeVersion):'')+'"></script></head>');
+  if(vitalsVersion&&!url.searchParams.has('perf')&&!url.searchParams.has('preview'))html=html.replace('</head>','<script async fetchpriority="low" src="/vitals.js?v='+e(vitalsVersion)+'"></script></head>');
   html=html.replace('<body>','<body data-page="'+route.kind+'">');
   const fill=(id,value)=>{const pattern=new RegExp('(<[^>]+\\bid="'+id+'"[^>]*>)[\\s\\S]*?(<\\/[^>]+>)');html=html.replace(pattern,(_,a,_innerEnd)=>a+e(value)+_innerEnd)};
   // The brand's original nested markup is replaced in one pass, avoiding mismatched closing tags.

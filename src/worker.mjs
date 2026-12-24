@@ -1,4 +1,5 @@
 import assets from './assets.mjs';
+import {receiveVitals,getVitals} from './vitals.mjs';
 import {validSEO,validProductSEO,validLookSEO,renderPage,routeFor,noindex,robots,sitemap,canonicalOrigin,OLD_HOST} from './seo.mjs';
 const encoder=new TextEncoder();
 const CSP="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'; frame-ancestors 'self'; frame-src 'self'";
@@ -60,12 +61,18 @@ async function serveMedia(req,env,ctx,url,path){
 export default {async fetch(req,env,ctx){try{
 let url=new URL(req.url),path=url.pathname,method=req.method;
 if(path.startsWith('/api/')&&['POST','PUT','PATCH','DELETE'].includes(method)&&req.headers.get('Origin')!==url.origin)return fail('Origin tidak valid',403);
+if(path==='/api/vitals'&&method==='POST'){
+  // A telemetry failure can never break a storefront navigation or checkout.
+  try{const status=await receiveVitals(req,env,url);return new Response(null,{status,headers:{...baseHeaders,'Cache-Control':'no-store'}})}
+  catch(e){console.error('CWV collection unavailable',e?.message);return new Response(null,{status:503,headers:{...baseHeaders,'Cache-Control':'no-store'}})}
+}
 if(path==='/api/health'&&method==='GET')return json({ok:true,service:'butik-fashion',database:!!(await env.DB.prepare('SELECT 1 AS ok').first())});
 if(path==='/api/store'&&method==='GET'){let store=await getStore(env);return store?json(store):fail('Katalog belum diatur',503)}
 if(path==='/api/admin/login'&&method==='POST')return login(req,env);
 if(path.startsWith('/api/admin/')){
  if(!await authorized(req,env))return fail('Silakan masuk terlebih dahulu',401);
  if(path==='/api/admin/logout'&&method==='POST'){await env.DB.prepare('DELETE FROM sessions WHERE hash=?').bind(await hash(token(req))).run();return json({ok:true},200,{'Set-Cookie':cookie('',0)})}
+ if(path==='/api/admin/vitals'&&method==='GET')return json(await getVitals(env.DB,{days:Number(url.searchParams.get('days')),page:url.searchParams.get('page')||'all'}));
  if(path==='/api/admin/store'&&method==='GET')return json(await getStore(env));
  if(path==='/api/admin/store'&&method==='PUT'){let {data,revision}=await readJSON(req);let keys=(await env.DB.prepare('SELECT key FROM media').all()).results.map(r=>r.key);if(!num(revision,1,1e9,true)||!valid(data,new Set(keys)))return fail('Data belum valid: periksa nama, media, WhatsApp, harga, stok, ukuran, produk setiap look, dan pengaturan SEO/domain',422);
  let r=await env.DB.prepare('UPDATE storefront SET data=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=1 AND revision=?').bind(JSON.stringify(data),revision).run();if(!r.meta.changes)return fail('Versi berubah. Muat ulang sebelum menyimpan.',409);return json({ok:true,revision:revision+1})}
@@ -96,15 +103,15 @@ if(['GET','HEAD'].includes(method)&&(path==='/'||path==='/koleksi'||path==='/cer
     return new Response(method==='HEAD'?null:sitemap(url,data),{headers:{...headers,'Content-Type':'application/xml; charset=utf-8'}});
   }
   if(preview||url.searchParams.get('perf')==='1'||noindex(s,route))headers['X-Robots-Tag']='noindex, nofollow';
-  return new Response(method==='HEAD'?null:renderPage(assets['/'].content,url,data,route,assets['/perf-probe.js']?.version),{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
+  return new Response(method==='HEAD'?null:renderPage(assets['/'].content,url,data,route,assets['/perf-probe.js']?.version,assets['/vitals.js']?.version),{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
 }
-if(path==='/admin/performance'&&!await authorized(req,env))return new Response(null,{status:302,headers:{...baseHeaders,Location:'/admin','Cache-Control':'no-store','X-Robots-Tag':'noindex'}});
+if(['/admin/performance','/admin/vitals'].includes(path)&&!await authorized(req,env))return new Response(null,{status:302,headers:{...baseHeaders,Location:'/admin','Cache-Control':'no-store','X-Robots-Tag':'noindex'}});
 // This isolated public lab only displays the public storefront in test mode.
 // The CMS and its APIs remain authenticated; this page is never indexed.
 let item=assets[path==='/tes-performa'?'/admin/performance':path];if(item&&['GET','HEAD'].includes(method)){
   const versioned=item.version&&url.searchParams.get('v')===item.version;
   const headers={...baseHeaders,'Content-Type':item.type,'Cache-Control':item.type.includes('html')?'no-store':versioned?'public, max-age=31536000, immutable':item.base64?'public, max-age=86400':'public, max-age=300, must-revalidate',...(item.version?{ETag:'"'+item.version+'"'}:{})};
-  if(path==='/admin'||path==='/admin/performance'||path==='/tes-performa')headers['X-Robots-Tag']='noindex, nofollow';
+  if(['/admin','/admin/performance','/admin/vitals','/tes-performa'].includes(path))headers['X-Robots-Tag']='noindex, nofollow';
   const body=method==='HEAD'?null:item.base64?Uint8Array.from(atob(item.base64),c=>c.charCodeAt(0)):item.content;
   const response=new Response(body,{headers});
   return item.type.includes('html')?response:conditional(req,response);
