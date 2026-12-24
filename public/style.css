@@ -5,3 +5,16 @@
 .mini-image{position:relative;width:100%;padding:0;display:block}
 .mini-image img{position:absolute;inset:6%;width:88%;height:88%;object-fit:contain;object-position:center}
 @media(max-width:600px){.stage-label{top:6%;left:16%;right:16%;font-size:8px}.editorial h1{overflow-wrap:anywhere}}
+
+/* Crawlable product pages inherit the existing boutique's editorial styling. */
+.initial-model{width:58%;height:83%;left:21%;top:8%;z-index:100}
+.breadcrumb{display:flex;flex-wrap:wrap;gap:10px;font-size:13px;color:var(--muted);margin-bottom:22px}
+.breadcrumb a{text-decoration:underline;text-underline-offset:3px}
+.product-page{max-width:1200px;margin:auto}
+.product-page-grid{padding:0;gap:clamp(24px,5vw,64px);align-items:start}
+.product-page-grid>img{height:auto;aspect-ratio:3/4;max-height:620px}
+.product-page h1{font:400 clamp(34px,5vw,64px)/1.05 Georgia,serif;letter-spacing:-.035em;margin:10px 0 22px;overflow-wrap:anywhere}
+.product-page .detail-info strong{font-size:22px}.product-page .detail-info .primary{margin:12px 0 18px}.product-page .detail-info .textlink{display:inline-block}
+button.primary:disabled{opacity:.5;cursor:not-allowed}
+.product-card h3 a:hover,.mini h3 a:hover{text-decoration:underline;text-underline-offset:4px}
+@media(max-width:650px){.product-page-grid{grid-template-columns:1fr;gap:16px}.product-page-grid>img{max-height:480px}.product-page-grid .detail-info{padding-top:0}.product-page{padding-top:25px}}

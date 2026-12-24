@@ -38,3 +38,11 @@ Perhatikan kuota Workers, Builds, D1 dan R2. Tidak ada upgrade paket yang dibutu
 
 ## Verifikasi
 Handler lokal: login/logout, CSRF, penolakan auth, validasi input, revisi, read katalog, 8 media, upload. Produksi: API /api/health, semua gambar HTTP 200, akses admin anonim 401, login berhasil, simpan konten tanpa perubahan, logout, browser desktop navigasi runway, sinkron produk, detail dan tas. Verifikasi mobile fisik dan tampilan browser otomatis belum selesai (Chromium lokal tidak tersedia). Website belum dihubungkan ke domain brand sendiri.
+
+
+## SEO & domain
+Buka CMS → **SEO & domain** untuk metadata beranda, koleksi dan cerita, preview sosial, pengaturan indexing, verifikasi Search Console dan logo Schema.org. Pada setiap produk, buka **SEO produk & link berbagi** untuk judul, deskripsi, slug, alt text, OG image dan noindex. Koleksi runway punya alt text foto model. Perubahan baru berlaku setelah Simpan & terbitkan.
+
+URL publik: `/`, `/koleksi`, `/cerita`, `/produk/<id>/<slug>`. Link produk menggunakan ID permanen; link slug lama dialihkan 301 ke slug terbit terbaru. Worker merender metadata dan konten HTML dari D1, tanpa JavaScript dan tanpa migrasi database. Sitemap `/sitemap.xml` otomatis mengecualikan halaman noindex; `robots.txt` menunjuk sitemap. Admin dan draft preview noindex. Schema JSON-LD menggunakan harga, stok, foto, nama dan data yang diterbitkan (tanpa rating buatan).
+
+Setelah domain dibeli: (1) hubungkan domain ke Worker yang ada lewat Cloudflare Domains & Routes, (2) pastikan HTTPS domain benar-benar dapat dibuka, (3) masukkan hostname domain di CMS, aktifkan sebagai canonical dan jika dikehendaki aktifkan redirect 301 dari hostname workers.dev lama, lalu terbitkan. (4) Verifikasi properti Search Console melalui DNS TXT atau tag HTML (URL-prefix), lalu submit sitemap domain baru. CMS tidak mengubah DNS atau mendaftarkan domain secara otomatis. Jangan aktifkan canonical/redirect sebelum domain berfungsi. Jika perlu, matikan redirect/domain aktif dari CMS di URL admin lama. SEO memakai origin permintaan selama domain belum diaktifkan.

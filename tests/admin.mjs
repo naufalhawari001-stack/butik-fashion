@@ -20,7 +20,7 @@ const element=selector=>{
   });
   return elements.get(selector);
 };
-const tabs=['settings','products','looks','media'].map(tab=>({...element(tab),dataset:{tab}}));
+const tabs=['settings','seo','products','looks','media'].map(tab=>({...element(tab),dataset:{tab}}));
 const ctx=vm.createContext({
   document:{querySelector:element,querySelectorAll:selector=>selector==='[data-sort-row]'?dragRows:tabs},
   crypto,FormData,innerHeight:900,scrollY:0,location:{origin:'https://test.invalid'},
@@ -179,6 +179,8 @@ assert.deepEqual(state(),sorted);
 console.log('PASS: compact ordering UI, pointer drag mouse/touch before/after, button reorder, boundaries/cancel, draft order, live preview and publish/reload without changing IDs');
 
 go('settings');
+assert.match(element('#editor').innerHTML,/data-open-seo/);
+go('seo');
 assert.match(element('#editor').innerHTML,/data-key="seoTitle"/);
 assert.match(element('#editor').innerHTML,/data-key="seoDescription"/);
 assert.match(element('#editor').innerHTML,/data-key="ogImage"/);
@@ -193,3 +195,21 @@ await element('#save').onclick();
 assert.equal(persisted.settings.seoTitle,'SEO butik');
 assert.equal(persisted.settings.ogImage,'/media/social.jpg');
 console.log('PASS: optional CMS SEO fields, image selection and draft publishing');
+
+// Domain, per-page SEO, product image alt, indexability and stable links are editable.
+for(const key of ['seoDomain','seoDomainActive','seoRedirect','seoNoindex','googleVerification','catalogSeoTitle','catalogSeoDescription','aboutSeoTitle','aboutSeoDescription','seoLogo'])assert.match(element('#editor').innerHTML,new RegExp('data-key="'+key+'"'));
+const setSetting=(key,value)=>handlers.input({target:{dataset:{key},type:typeof value==='boolean'?'checkbox':'text',value,checked:value,closest:()=>null,previousElementSibling:imagePreview}});
+setSetting('seoDomain','BUTIK.EXAMPLE');setSetting('googleVerification','token_123');setSetting('catalogSeoTitle','Koleksi butik');setSetting('aboutSeoDescription','Cerita kami');
+assert.equal(state().settings.seoDomain,'butik.example');assert.equal(state().settings.seoDomainActive,undefined);
+setSetting('seoDomainActive',true);setSetting('seoRedirect',true);setSetting('seoDomainActive',false);
+assert.equal(state().settings.seoRedirect,false);setSetting('seoNoindex',true);
+assert.match(element('#indexStatus').textContent,/dinonaktifkan/);
+setSetting('seoNoindex',false);
+go('products');assert.match(element('#editor').innerHTML,/SEO produk/);
+const productRow={dataset:{list:'products',index:'0'},querySelector:()=>({textContent:''})};
+for(const [key,value] of [['seoSlug','baju-baru'],['seoTitle','Judul produk'],['imageAlt','Foto baju'],['seoNoindex',true]])handlers.input({target:{dataset:{key},type:typeof value==='boolean'?'checkbox':'text',value,checked:value,closest:()=>productRow,previousElementSibling:imagePreview}});
+assert.equal(state().products[0].seoSlug,'baju-baru');assert.equal(state().products[0].seoNoindex,true);
+go('looks');assert.match(element('#editor').innerHTML,/data-key="imageAlt"/);
+await element('#save').onclick();await vm.runInContext('load()',ctx);
+assert.equal(state().settings.googleVerification,'token_123');assert.equal(state().products[0].imageAlt,'Foto baju');assert.equal(state().settings.seoDomainActive,false);
+console.log('PASS: SEO dashboard, domain settings, indexing, custom page titles, stable product slug, image alt and persistence');

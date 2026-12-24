@@ -58,5 +58,46 @@ assert.ok(!html.includes('property="og:image:width"'),'Do not claim dimensions f
 r=await call(custom.url);assert.equal(r.headers.get('content-type'),'image/jpeg');
 state.revision=4;state.data.settings.ogImage='https://untrusted.invalid/cover.jpg';
 assert.equal((await call('/api/admin/store','PUT',state,cookie)).status,422);
-assert.equal((await call('/api/admin/logout','POST',undefined,cookie)).status,200);assert.equal((await call('/api/admin/store','GET',undefined,cookie)).status,401);
+
 console.log('PASS: 8 media objects, public store, D1 save + revision, login, logout, invalid auth, CSRF, invalid data, media upload, health, HTML, server-rendered OG/Twitter, canonical, default JPEG and custom SEO validation');
+
+// Public SSR, indexability, schema and all canonical routes use live published data.
+state.data.settings.ogImage=custom.url;
+r=await call('/sitemap.xml');assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/application\/xml/);
+let xml=await r.text();assert.match(xml,/<loc>https:\/\/unit.example\/koleksi<\/loc>/);assert.match(xml,/<loc>https:\/\/unit.example\/produk\/coat\/ivory-tailored-coat<\/loc>/);
+assert.equal((xml.match(/<loc>/g)||[]).length,7);assert.doesNotMatch(xml,/admin|preview/);
+r=await call('/robots.txt');assert.match(await r.text(),/Sitemap: https:\/\/unit.example\/sitemap.xml/);
+r=await call('/koleksi');html=await r.text();assert.match(html,/<section id="catalog" class="page-section">/);assert.match(html,/<section id="runway" class="runway" hidden>/);assert.match(html,/href="\/produk\/coat\/ivory-tailored-coat"/);assert.match(html,/<title>Koleksi Fashion — CMS Test<\/title>/);assert.match(html,/<link rel="canonical" href="https:\/\/unit.example\/koleksi">/);
+r=await call('/cerita');html=await r.text();assert.match(html,/<section id="about" class="page-section about">/);assert.ok(html.includes(state.data.settings.about));assert.match(html,/<title>Cerita Butik — CMS Test<\/title>/);
+r=await call('/produk/coat');assert.equal(r.status,301);assert.equal(r.headers.get('location'),base+'/produk/coat/ivory-tailored-coat');
+r=await call('/produk/coat/ivory-tailored-coat');html=await r.text();assert.match(html,/<h1>Ivory Tailored Coat<\/h1>/);assert.match(html,/<section id="product" class="page-section product-page">/);assert.match(html,/599\.000/);assert.match(html,/<meta property="og:type" content="product">/);
+let schema=JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);let product=schema['@graph'].find(v=>v['@type']==='Product');
+assert.equal(product.name,'Ivory Tailored Coat');assert.equal(product.offers.price,599000);assert.equal(product.offers.priceCurrency,'IDR');assert.equal(product.offers.availability,'https://schema.org/InStock');assert.equal(product.url,base+'/produk/coat/ivory-tailored-coat');
+assert.equal((await call('/produk/missing/anything')).status,404);
+assert.equal((await call('/produk/coat/ivory-tailored-coat','HEAD')).status,200);
+assert.equal((await call('/koleksi/')).headers.get('location'),base+'/koleksi');
+// Validate optional settings, slug, no external media, and activation safety.
+const p=state.data.products.find(p=>p.id==='coat');
+Object.assign(p,{seoSlug:'coat-baru',seoTitle:'Mantel <baru>',seoDescription:'Deskripsi SEO mantel',imageAlt:'Mantel warna ivory',seoNoindex:true,stock:0});
+Object.assign(state.data.settings,{seoDomain:'butik.example',seoDomainActive:false,seoRedirect:false,googleVerification:'token_123',catalogSeoTitle:'Koleksi unik',aboutSeoDescription:'Cerita SEO baru',catalogNoindex:true});
+r=await call('/api/admin/store','PUT',state,cookie);assert.equal(r.status,200);state.revision++;
+r=await call('/produk/coat/ivory-tailored-coat');assert.equal(r.status,301);assert.equal(r.headers.get('location'),base+'/produk/coat/coat-baru');
+r=await call('/produk/coat/coat-baru');html=await r.text();assert.equal(r.headers.get('x-robots-tag'),'noindex, nofollow');assert.match(html,/<title>Mantel &lt;baru&gt;<\/title>/);assert.match(html,/alt="Mantel warna ivory"/);assert.match(html,/Deskripsi SEO mantel/);assert.doesNotMatch(html,/application\/ld\+json/);
+r=await call('/');html=await r.text();assert.match(html,/<link rel="canonical" href="https:\/\/unit.example\/">/);assert.match(html,/name="google-site-verification" content="token_123"/);
+r=await call('/sitemap.xml');xml=await r.text();assert.doesNotMatch(xml,/coat-baru|\/koleksi<\/loc>/);
+p.seoSlug='bad/path';assert.equal((await call('/api/admin/store','PUT',state,cookie)).status,422);p.seoSlug='coat-baru';
+state.data.settings.seoDomain='https://butik.example/path';assert.equal((await call('/api/admin/store','PUT',state,cookie)).status,422);state.data.settings.seoDomain='butik.example';
+state.data.settings.seoRedirect=true;assert.equal((await call('/api/admin/store','PUT',state,cookie)).status,422);
+state.data.settings.seoDomainActive=true;p.seoNoindex=false;state.data.settings.catalogNoindex=false;
+r=await call('/api/admin/store','PUT',state,cookie);assert.equal(r.status,200);state.revision++;
+r=await call('/');html=await r.text();assert.match(html,/<link rel="canonical" href="https:\/\/butik.example\/">/);
+r=await call('/sitemap.xml');assert.match(await r.text(),/https:\/\/butik.example\/produk\/coat\/coat-baru/);
+r=await worker.fetch(new Request('https://butik-fashion.naufalhawari001.workers.dev/produk/coat/coat-baru?utm_source=test'),env);assert.equal(r.status,301);assert.equal(r.headers.get('location'),'https://butik.example/produk/coat/coat-baru?utm_source=test');
+r=await worker.fetch(new Request('https://butik-fashion.naufalhawari001.workers.dev/?preview=1'),env);assert.equal(r.status,200);assert.equal(r.headers.get('x-robots-tag'),'noindex, nofollow');
+r=await worker.fetch(new Request('https://butik-fashion.naufalhawari001.workers.dev/admin'),env);assert.equal(r.status,200);assert.equal(r.headers.get('x-robots-tag'),'noindex, nofollow');
+r=await call('/produk/coat/coat-baru');html=await r.text();schema=JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);product=schema['@graph'].find(v=>v['@type']==='Product');assert.equal(product.offers.availability,'https://schema.org/OutOfStock');
+state.data.settings.seoNoindex=true;
+r=await call('/api/admin/store','PUT',state,cookie);assert.equal(r.status,200);
+assert.equal((await call('/sitemap.xml')).status,404);assert.equal((await call('/')).headers.get('x-robots-tag'),'noindex, nofollow');assert.doesNotMatch(await (await call('/robots.txt')).text(),/Sitemap:/);
+assert.equal((await call('/api/admin/logout','POST',undefined,cookie)).status,200);assert.equal((await call('/api/admin/store','GET',undefined,cookie)).status,401);
+console.log('PASS: SSR home/catalog/about/product, crawlable links, stable slug redirects, XML sitemap and robots, JSON-LD real prices/stock, page/global noindex, domain canonical/redirect, Google verification, strict validation');
