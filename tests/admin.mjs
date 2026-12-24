@@ -7,7 +7,7 @@ import vm from 'node:vm';
 const initial=JSON.parse(readFileSync('seed.json','utf8'));
 const media=[{key:'model-1.webp',filename:'model-1.webp'}];
 const elements=new Map(),handlers={},focusLog=[],requests=[],previewMessages=[];
-let persisted=structuredClone(initial),revision=1;
+let persisted=structuredClone(initial),revision=1,dragRows=[];
 const element=selector=>{
   if(!elements.has(selector))elements.set(selector,{
     selector,innerHTML:'',textContent:'',className:'',
@@ -22,8 +22,8 @@ const element=selector=>{
 };
 const tabs=['settings','products','looks','media'].map(tab=>({...element(tab),dataset:{tab}}));
 const ctx=vm.createContext({
-  document:{querySelector:element,querySelectorAll:()=>tabs},
-  crypto,FormData,location:{origin:'https://test.invalid'},
+  document:{querySelector:element,querySelectorAll:selector=>selector==='[data-sort-row]'?dragRows:tabs},
+  crypto,FormData,innerHeight:900,scrollY:0,location:{origin:'https://test.invalid'},
   fetch:async(path,options={})=>{
     requests.push([path,options.method||'GET']);
     if(path==='/api/admin/media')return {ok:true,json:async()=>({media})};
@@ -93,8 +93,7 @@ const makeRow=(list,index)=>{
     dataset:{list,index:String(index),id:state()[list][index].id},
     classList:{add:(...args)=>args.forEach(x=>classes.add(x)),remove:(...args)=>args.forEach(x=>classes.delete(x)),contains:x=>classes.has(x)},
     closest:s=>s==='[data-sort-row]'?row:null,
-    contains:()=>false,
-    getBoundingClientRect:()=>({top:100,height:60})
+    getBoundingClientRect:()=>({top:100+index*70,height:60,left:100,right:500})
   };
   return row;
 };
@@ -103,19 +102,34 @@ const moveButton=(list,index,delta)=>{
   const button={dataset:{move:String(delta)},hasAttribute:()=>false,closest:s=>s==='button'?button:s==='[data-list]'?row:null};
   handlers.click({target:button});
 };
-const drag=(list,from,target,after,{cancel=false}={})=>{
-  const source=makeRow(list,from),destination=makeRow(list,target);
-  const handle={closest:s=>s==='[data-sort-row]'?source:s==='.sort-handle'?handle:null};
-  const transfer={setData(){},setDragImage(){}};
-  handlers.dragstart({target:handle,dataTransfer:transfer});
+const drag=(list,from,target,after,{cancel=false,touch=false,outside=false,tap=false}={})=>{
+  dragRows=state()[list].map((_,index)=>makeRow(list,index));
+  const source=dragRows[from],destination=dragRows[target];
+  let captured=false;
+  const handle={
+    closest:s=>s==='[data-sort-row]'?source:s==='.sort-handle'?handle:null,
+    setPointerCapture(){captured=true},hasPointerCapture(){return captured},releasePointerCapture(){captured=false}
+  };
+  const event=(x,y)=>({target:handle,clientX:x,clientY:y,pointerId:1,pointerType:touch?'touch':'mouse',isPrimary:true,button:0,preventDefault(){}});
+  const origin=event(114,130+from*70);
+  handlers.pointerdown(origin);
+  assert.equal(captured,true);
+  if(tap){
+    handlers.pointerup(origin);
+    return;
+  }
+  const end=event(outside?600:420,100+target*70+(after?51:5));
+  handlers.pointermove(end);
   assert.equal(source.classList.contains('dragging'),true);
-  const event={target:destination,clientY:after?151:105,dataTransfer:transfer,preventDefault(){}};
-  handlers.dragover(event);
-  if(from!==target)assert.equal(destination.classList.contains(after?'drop-after':'drop-before'),true);
-  if(cancel)handlers.dragend();else handlers.drop(event);
+  if(from!==target&&!outside){
+    // For an after-boundary, the next row can show the equivalent before marker.
+    const marked=dragRows.some(row=>row.classList.contains('drop-before')||row.classList.contains('drop-after'));
+    assert.equal(marked,true);
+  }
+  if(cancel)handlers.pointercancel(end);else handlers.pointerup(end);
+  assert.equal(captured,false);
   assert.equal(source.classList.contains('dragging'),false);
-  assert.equal(destination.classList.contains('drop-before'),false);
-  assert.equal(destination.classList.contains('drop-after'),false);
+  assert.ok(dragRows.every(row=>!row.classList.contains('drop-before')&&!row.classList.contains('drop-after')));
 };
 const writesBefore=requests.filter(([,method])=>method==='PUT').length;
 for(const list of ['products','looks']){
@@ -129,7 +143,7 @@ for(const list of ['products','looks']){
   assert.deepEqual(state()[list],before);
   toggleSort();
   assert.match(element('#editor').innerHTML,/class="sort-list"/);
-  assert.match(element('#editor').innerHTML,/draggable="true"/);
+  assert.match(element('#editor').innerHTML,/class="sort-handle" draggable="false"/);
   assert.doesNotMatch(element('#editor').innerHTML,/data-key="name"/);
   moveButton(list,0,-1);
   moveButton(list,before.length-1,1);
@@ -137,9 +151,13 @@ for(const list of ['products','looks']){
   drag(list,0,before.length-1,true);
   assert.deepEqual(state()[list], [...before.slice(1),before[0]]);
   assert.match(element('#status').textContent,/dipindahkan ke urutan/);
-  drag(list,before.length-1,0,false);
+  drag(list,before.length-1,0,false,{touch:true});
   assert.deepEqual(state()[list],before);
   drag(list,0,2,true,{cancel:true});
+  assert.deepEqual(state()[list],before);
+  drag(list,0,2,true,{outside:true});
+  assert.deepEqual(state()[list],before);
+  drag(list,0,0,false,{tap:true});
   assert.deepEqual(state()[list],before);
   drag(list,0,2,false);
   assert.deepEqual(state()[list],[before[1],before[0],...before.slice(2)]);
@@ -158,4 +176,4 @@ await element('#save').onclick();
 assert.deepEqual(persisted,sorted);
 await vm.runInContext('load()',ctx);
 assert.deepEqual(state(),sorted);
-console.log('PASS: compact ordering UI, desktop drag before/after, button reorder, boundaries/cancel, draft order, live preview and publish/reload without changing IDs');
+console.log('PASS: compact ordering UI, pointer drag mouse/touch before/after, button reorder, boundaries/cancel, draft order, live preview and publish/reload without changing IDs');

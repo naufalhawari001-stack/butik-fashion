@@ -23,8 +23,8 @@ function listTools(list){
   return '<div class="list-tools"><button type="button" class="secondary" data-new="'+list+'">+ Tambah '+label+'</button><button type="button" class="secondary sort-toggle" data-sort-toggle>⇅ Atur urutan</button></div>';
 }
 function sortView(list){
-  const rows=data[list].map((item,index)=>'<li class="sort-item" data-sort-row data-list="'+list+'" data-index="'+index+'" data-id="'+esc(item.id)+'"><span class="sort-handle" draggable="true" title="Tahan dan geser" aria-hidden="true">⠿</span><span class="sort-rank">'+(index+1)+'</span><img src="'+esc(item.image)+'" alt="" loading="lazy" draggable="false"><span class="sort-name">'+esc(item.name||'Tanpa nama')+'</span><div class="sort-actions">'+moveButtons(list,index)+'</div></li>').join('');
-  return '<div class="sort-panel"><div class="sort-header"><h3>Atur urutan '+(list==='looks'?'runway':'produk')+'</h3><button type="button" class="secondary sort-toggle" data-sort-toggle>✓ Selesai</button></div><p>Tarik ikon ⠿ dengan mouse, atau gunakan tombol ↑ dan ↓ di HP dan desktop. Urutan pertama tampil paling awal di website.</p><ol class="sort-list" aria-label="Urutan '+(list==='looks'?'runway':'produk')+'">'+rows+'</ol><button type="button" class="primary" data-sort-toggle>Selesai mengatur urutan</button></div>';
+  const rows=data[list].map((item,index)=>'<li class="sort-item" data-sort-row data-list="'+list+'" data-index="'+index+'" data-id="'+esc(item.id)+'"><span class="sort-handle" draggable="false" title="Tahan dan geser" aria-hidden="true">⠿</span><span class="sort-rank">'+(index+1)+'</span><img src="'+esc(item.image)+'" alt="" loading="lazy" draggable="false"><span class="sort-name">'+esc(item.name||'Tanpa nama')+'</span><div class="sort-actions">'+moveButtons(list,index)+'</div></li>').join('');
+  return '<div class="sort-panel"><div class="sort-header"><h3>Atur urutan '+(list==='looks'?'runway':'produk')+'</h3><button type="button" class="secondary sort-toggle" data-sort-toggle>✓ Selesai</button></div><p>Tahan dan geser ikon ⠿ dengan mouse atau jari. Gunakan ↑ dan ↓ untuk memindahkan satu posisi. Urutan pertama tampil paling awal di website.</p><ol class="sort-list" aria-label="Urutan '+(list==='looks'?'runway':'produk')+'">'+rows+'</ol><button type="button" class="primary" data-sort-toggle>Selesai mengatur urutan</button></div>';
 }
 function render(){clearDrag();$('#title').textContent=tabs[tab];$$('[data-tab]').forEach(e=>e.classList.toggle('on',e.dataset.tab===tab));let html='';if(sortMode&&['looks','products'].includes(tab)){$('#editor').innerHTML=sortView(tab);return}if(tab==='settings'){const s=data.settings;html='<div class="panel" data-settings>'+field('Nama butik','brand',s.brand)+field('Label koleksi','season',s.season)+area('Judul utama','headline',s.headline)+area('Deskripsi hero','intro',s.intro)+area('Cerita butik','about',s.about)+field('Nomor WhatsApp (format internasional, contoh 628…)','whatsapp',s.whatsapp,'tel')+'<div class="row">'+field('Warna aksen','accent',s.accent,'color')+field('Kecepatan animasi (3–15)','speed',s.speed,'number','min="3" max="15" step="0.5"')+'</div>'+field('Blur kedalaman (0–4)','blur',s.blur,'number','min="0" max="4" step="0.1"')+'<p>Nomor kosong menonaktifkan pengiriman WhatsApp.</p></div>'}
 if(tab==='looks'){html='<p>Atur urutan look, foto model, dan produk yang ditampilkan bersamaan.</p>'+listTools('looks')+data.looks.map((x,i)=>'<div class="entry" data-list="looks" data-index="'+i+'"><h3>'+esc(x.name)+'<span class="entry-actions">'+moveButtons('looks',i)+' <button class="secondary danger" data-delete>Hapus</button></span></h3>'+field('Nama look','name',x.name)+area('Deskripsi','description',x.description)+mediaField(x.image)+'<label>Produk dalam look ini</label><div class="chiplist">'+data.products.map(p=>'<label><input type="checkbox" data-product="'+esc(p.id)+'" '+(x.products.includes(p.id)?'checked':'')+'>'+esc(p.name)+'</label>').join('')+'</div></div>').join('')}
@@ -73,53 +73,84 @@ function reorder(list,from,to){
   return true;
 }
 function clearDrag(){
-  if(dragState){
-    dragState.row?.classList.remove('dragging');
-    dragState.target?.classList.remove('drop-before','drop-after');
-    dragState=null;
+  const state=dragState;
+  if(!state)return;
+  dragState=null;
+  if(state.raf)cancelAnimationFrame(state.raf);
+  state.row.classList.remove('dragging');
+  state.target?.classList.remove('drop-before','drop-after');
+  if(state.handle.hasPointerCapture?.(state.pointerId))state.handle.releasePointerCapture(state.pointerId);
+}
+// Pick an insertion boundary by vertical position across the entire compact
+// row, not by the particular child beneath the pointer. Gaps work too.
+function updateDrop(state,x,y){
+  const rows=$$('[data-sort-row]').filter(row=>row.dataset.list===state.list);
+  state.target?.classList.remove('drop-before','drop-after');
+  state.target=null;
+  state.placement=null;
+  if(!rows.length)return;
+  const bounds=rows[0].getBoundingClientRect();
+  if(x<bounds.left-12||x>bounds.right+12)return;
+  const before=rows.find(row=>{const r=row.getBoundingClientRect();return y<r.top+r.height/2});
+  const target=before||rows.at(-1),placement=before?'before':'after';
+  state.target=target;
+  state.placement=placement;
+  if(target!==state.row)target.classList.add('drop-'+placement);
+}
+// Keep longer lists usable when dragging near the viewport edges.
+function autoScroll(state){
+  if(state.raf||!state.active)return;
+  const edge=72;
+  const speed=state.y<edge?-Math.min(20,Math.ceil((edge-state.y)/4)):state.y>innerHeight-edge?Math.min(20,Math.ceil((state.y-(innerHeight-edge))/4)):0;
+  if(!speed)return;
+  state.raf=requestAnimationFrame(()=>{
+    state.raf=0;
+    if(dragState!==state||!state.active)return;
+    const prev=scrollY;
+    window.scrollBy(0,speed);
+    updateDrop(state,state.x,state.y);
+    if(scrollY!==prev)autoScroll(state);
+  });
+}
+function activateDrag(state,e){
+  state.x=e.clientX;state.y=e.clientY;
+  if(!state.active&&Math.hypot(state.x-state.startX,state.y-state.startY)>=5){
+    state.active=true;
+    state.row.classList.add('dragging');
   }
+  if(state.active)updateDrop(state,state.x,state.y);
 }
-function dropPosition(e,row){
-  const rect=row.getBoundingClientRect();
-  return e.clientY>=rect.top+rect.height/2?'after':'before';
-}
-$('#editor').addEventListener('dragstart',e=>{
+$('#editor').addEventListener('pointerdown',e=>{
   const handle=e.target.closest('.sort-handle'),row=handle?.closest('[data-sort-row]');
-  if(!sortMode||!row||row.dataset.list!==tab||!e.dataTransfer)return;
+  if(!sortMode||!row||row.dataset.list!==tab||e.isPrimary===false||e.button!==0)return;
   clearDrag();
-  dragState={row,list:tab,id:row.dataset.id};
-  e.dataTransfer.effectAllowed='move';
-  e.dataTransfer.setData('text/plain',row.dataset.id);
-  e.dataTransfer.setDragImage?.(row,14,20);
-  row.classList.add('dragging');
-});
-$('#editor').addEventListener('dragover',e=>{
-  const row=e.target.closest('[data-sort-row]');
-  if(!dragState||!row||row.dataset.list!==dragState.list)return;
   e.preventDefault();
-  if(e.dataTransfer)e.dataTransfer.dropEffect='move';
-  dragState.target?.classList.remove('drop-before','drop-after');
-  dragState.target=row;
-  if(row!==dragState.row)row.classList.add('drop-'+dropPosition(e,row));
+  dragState={row,handle,list:tab,id:row.dataset.id,pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,x:e.clientX,y:e.clientY,active:false};
+  handle.setPointerCapture(e.pointerId);
 });
-$('#editor').addEventListener('dragleave',e=>{
-  const row=e.target.closest('[data-sort-row]');
-  if(row&&dragState?.target===row&&!row.contains(e.relatedTarget)){
-    row.classList.remove('drop-before','drop-after');
-    dragState.target=null;
-  }
-});
-$('#editor').addEventListener('drop',e=>{
-  const row=e.target.closest('[data-sort-row]');
-  if(!dragState||!row||row.dataset.list!==dragState.list)return;
+$('#editor').addEventListener('pointermove',e=>{
+  const state=dragState;
+  if(!state||state.pointerId!==e.pointerId)return;
   e.preventDefault();
-  const list=dragState.list,items=data[list],from=items.findIndex(x=>x.id===dragState.id),target=items.findIndex(x=>x.id===row.dataset.id);
-  const boundary=target+(dropPosition(e,row)==='after'?1:0);
+  activateDrag(state,e);
+  autoScroll(state);
+});
+$('#editor').addEventListener('pointerup',e=>{
+  const state=dragState;
+  if(!state||state.pointerId!==e.pointerId)return;
+  e.preventDefault();
+  activateDrag(state,e);
+  const list=state.list,items=data[list],from=items.findIndex(x=>x.id===state.id);
+  const target=state.target?items.findIndex(x=>x.id===state.target.dataset.id):-1;
+  const boundary=target+(state.placement==='after'?1:0);
   const to=boundary-(from<boundary?1:0);
+  const shouldMove=state.active&&from!==-1&&target!==-1;
   clearDrag();
-  if(from!==-1&&target!==-1)reorder(list,from,to);
+  if(shouldMove)reorder(list,from,to);
 });
-$('#editor').addEventListener('dragend',clearDrag);
+function cancelPointer(e){if(dragState?.pointerId===e.pointerId)clearDrag()}
+$('#editor').addEventListener('pointercancel',cancelPointer);
+$('#editor').addEventListener('lostpointercapture',cancelPointer);
 $('#editor').addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;let row=b.closest('[data-list]');if(b.hasAttribute('data-sort-toggle')){sortMode=!sortMode;render();$('[data-sort-toggle]')?.focus();return}if(b.dataset.new){addEntry(b.dataset.new);return}
 if(row&&b.hasAttribute('data-delete')){let list=data[row.dataset.list],i=+row.dataset.index;if(row.dataset.list==='looks'&&list.length===1){status('Minimal satu look diperlukan','error');return}if(row.dataset.list==='products'){if(list.length===1){status('Minimal satu produk diperlukan','error');return}data.looks.forEach(l=>l.products=l.products.filter(x=>x!==list[i].id))}list.splice(i,1);render();touch()}
 if(row&&b.dataset.move){let i=+row.dataset.index;reorder(row.dataset.list,i,i+Number(b.dataset.move))}});
