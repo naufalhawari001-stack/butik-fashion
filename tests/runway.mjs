@@ -13,3 +13,42 @@ for(const [W,H] of [[700,720],[360,490],[290,490],[345,490],[260,600],[1100,450]
   checks++;
 }
 console.log('PASS: '+checks+' projection comparisons vs original runway geometry, model fit, opacity and wrap-around');
+
+// Phone snap keyframes: preserve exact start/end, original easing and visible
+// geometry, including cyclic seams, narrow width caps, interrupted motion and
+// every supported animation speed. Compare interpolation, not merely endpoints.
+import {runwayMotion,runwayProgressAt,runwayMotionSamples,runwayPose,runwayFrame,runwayParticipants,runwayFitBreakpoint} from '../src/runway.mjs';
+let animationChecks=0,largestPositionError=0,largestHeightError=0,largestOpacityError=0,largestBlurError=0,maxSamples=0;
+const mix=(a,b,t)=>a+(b-a)*t;
+for(const count of [4,5,20])for(const width of [260,345,390,570])for(const height of [315,490])for(const speed of [3,9,15])for(const ratio of [.35,.5,.53,.8,1.2])for(const [from,to] of [[0,1],[0,-1],[-.38,2],[-.9,0],[4,5],[4.93,5],[.3,3],[2,0]]){
+  const motion=runwayMotion(from,to,speed),fit=runwayFitBreakpoint(width,height,ratio);
+  const samples=runwayMotionSamples(motion,fit===null?[]:[fit]),participants=runwayParticipants(from,to,count);
+  maxSamples=Math.max(maxSamples,samples.length);
+  assert.equal(samples[0].offset,0);assert.equal(samples.at(-1).offset,1);
+  close(samples[0].progress,from);close(samples.at(-1).progress,to);
+  for(let j=1;j<samples.length;j++){
+    const a=samples[j-1],b=samples[j];assert.ok(b.offset>a.offset);
+    assert.ok(to>from?b.progress>=a.progress:b.progress<=a.progress);
+    const fraction=.5,progress=runwayProgressAt(motion,mix(a.offset,b.offset,fraction)*motion.duration);
+    for(let i=0;i<count;i++){
+      const l=runwayPose(i,a.progress,count,width,height,ratio,4),r=runwayPose(i,b.progress,count,width,height,ratio,4),e=runwayPose(i,progress,count,width,height,ratio,4);
+      if(e.projection.opacity>0)assert.ok(participants.includes(i),'visible model omitted');
+      if(Math.max(l.projection.opacity,r.projection.opacity,e.projection.opacity)<.005)continue;
+      const posErr=Math.max(Math.abs(e.transform.x-mix(l.transform.x,r.transform.x,fraction)),Math.abs(e.transform.y-mix(l.transform.y,r.transform.y,fraction)));
+      const heightErr=Math.abs(e.transform.scale-mix(l.transform.scale,r.transform.scale,fraction))*e.transform.baseHeight;
+      const opacityErr=Math.abs(e.projection.opacity-mix(l.projection.opacity,r.projection.opacity,fraction));
+      const blurErr=Math.abs(e.screenBlur-mix(l.screenBlur,r.screenBlur,fraction));
+      largestPositionError=Math.max(largestPositionError,posErr);largestHeightError=Math.max(largestHeightError,heightErr);largestOpacityError=Math.max(largestOpacityError,opacityErr);largestBlurError=Math.max(largestBlurError,blurErr);
+      assert.ok(posErr<1,'position interpolation: '+posErr);
+      assert.ok(heightErr<1,'height interpolation: '+heightErr);
+      assert.ok(opacityErr<.01);assert.ok(blurErr<.15);
+      const full=parseFloat(runwayFrame(e).filter.slice(5)),drag=parseFloat(runwayFrame(e,true).filter.slice(5));
+      assert.ok(Math.abs(full-drag)*e.transform.scale<.131,'drag blur differs too much');
+      animationChecks++;
+    }
+  }
+}
+assert.ok(maxSamples<160,'keyframe generation must stay bounded');
+assert.deepEqual(runwayParticipants(4,5,5).sort(),[0,1,3,4]);
+assert.deepEqual(runwayParticipants(0,1,5).sort(),[0,1,2,4]);
+console.log('PASS: '+animationChecks+' mobile keyframe interpolation comparisons, max '+largestPositionError.toFixed(3)+'px position, '+largestHeightError.toFixed(3)+'px height, '+largestOpacityError.toFixed(4)+' opacity, '+largestBlurError.toFixed(3)+'px blur delta, '+maxSamples+' keyframes per model');
